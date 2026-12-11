@@ -26,28 +26,29 @@
   <div class="small" id="other" style="display:none"><a href="#" id="switch">Use a different account</a></div>
 </div>
 <script>
-const CLIENT_ID = 'REPLACE_CLIENT_ID';
+const CLIENT_ID = '1004656770157-7ucaig07q1ciu5q4otb18ksnemdk9f56.apps.googleusercontent.com';
 const API = 'https://script.google.com/macros/s/AKfycbzXQ0VxgoMqotQqQgto14b32RAcrjQOvDiKBoeelUwXzpN93xgRlII9RZmzmN68xz1e/exec';
-const KEY = 'mc_token';
+const KEY = 'mc_session';
 const qs = new URLSearchParams(location.search);
 
 function stored() {
   try {
-    const t = localStorage.getItem(KEY);
-    if (!t) return null;
-    const exp = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000;
-    return exp - Date.now() > 60000 ? t : null;
+    const v = localStorage.getItem(KEY);
+    if (!v) return null;
+    const exp = Number(atob(v.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')).split('|')[1]);
+    return exp - Date.now() > 3600000 ? v : null;
   } catch (e) { return null; }
 }
 
 function msg(t) { document.getElementById('msg').textContent = t || ''; }
 
-async function load(token) {
+async function load(cred) {
   msg('Loading…');
-  const url = API + '?t=' + encodeURIComponent(token) + (qs.get('d') ? '&d=' + encodeURIComponent(qs.get('d')) : '') +
+  const url = API + (cred.session ? '?s=' + encodeURIComponent(cred.session) : '?t=' + encodeURIComponent(cred.google)) + (qs.get('d') ? '&d=' + encodeURIComponent(qs.get('d')) : '') +
     (qs.get('p') ? '&p=' + encodeURIComponent(qs.get('p')) : '');
   let r;
   try { r = await (await fetch(url)).json(); } catch (e) { msg('Could not load the issue. Try again in a minute.'); return; }
+  if (r.session) { try { localStorage.setItem(KEY, r.session); } catch (e) {} }
   if (!r.ok && r.error === 'signin') {
     try { localStorage.removeItem(KEY); } catch (e) {}
     msg('Please sign in with your @craftflow.com account.');
@@ -87,17 +88,16 @@ function render(html, r) {
 }
 
 function onCredential(resp) {
-  try { localStorage.setItem(KEY, resp.credential); } catch (e) {}
-  load(resp.credential);
+  load({google: resp.credential});
 }
 
 window.onload = () => {
   const t = stored();
-  if (t) { load(t); return; }
+  if (t) { load({session: t}); return; }
   google.accounts.id.initialize({client_id: CLIENT_ID, callback: onCredential, hd: 'craftflow.com', auto_select: true, itp_support: true});
   google.accounts.id.renderButton(document.getElementById('signin'), {theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill'});
   google.accounts.id.prompt();
-  document.getElementById('switch').onclick = (e) => { e.preventDefault(); google.accounts.id.disableAutoSelect(); location.reload(); };
+  document.getElementById('switch').onclick = (e) => { e.preventDefault(); try { localStorage.removeItem(KEY); } catch (x) {} google.accounts.id.disableAutoSelect(); location.reload(); };
 };
 </script>
 </body>
