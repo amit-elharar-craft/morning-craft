@@ -82,7 +82,7 @@ function render(html, r) {
   html = html.replace(/https:\/\/script\.google\.com\/a\/macros\/craftflow\.com\/s\/[A-Za-z0-9_-]+\/exec/g, base);
   if (qs.get('s') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + qs.get('s'));
   const goJs = '<scr' + 'ipt>(function(){function go(){var id=decodeURIComponent(location.hash.slice(1));var el=id&&(document.getElementById(id)||document.querySelector("[name=\'"+id+"\']"));if(el)el.scrollIntoView();}' +
-    'window.addEventListener("load",function(){go();setTimeout(go,400);setTimeout(go,1200);});window.addEventListener("hashchange",go);setTimeout(go,100);})();</scr' + 'ipt>';
+    'try{history.scrollRestoration="manual";}catch(e){}window.addEventListener("hashchange",go);[150,600,1500,3000].forEach(function(t){setTimeout(function(){if(window.scrollY<5)go();},t);});})();</scr' + 'ipt>';
   const doc = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' + bar(r) + html + bar(r) + goJs;
   document.open(); document.write(doc); document.close();
 }
