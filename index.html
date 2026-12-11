@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Morning Craft</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; background: #fffaf2; color: #15123a; }
+  .gate { max-width: 420px; margin: 18vh auto 0; padding: 32px 24px; text-align: center; }
+  .gate h1 { font-size: 30px; margin: 0 0 8px; }
+  .gate p { color: #555; margin: 0 0 28px; line-height: 1.5; }
+  #signin { display: flex; justify-content: center; min-height: 48px; }
+  .msg { margin-top: 20px; color: #b00020; font-size: 14px; }
+  .small { margin-top: 28px; font-size: 13px; color: #777; }
+  .small a { color: #15123a; }
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<div class="gate" id="gate">
+  <h1>The Morning Craft ☀️</h1>
+  <p>Sign in with your <b>@craftflow.com</b> Google account to read today's issue.</p>
+  <div id="signin"></div>
+  <div class="msg" id="msg"></div>
+  <div class="small" id="other" style="display:none"><a href="#" id="switch">Use a different account</a></div>
+</div>
+<script>
+const CLIENT_ID = 'REPLACE_CLIENT_ID';
+const API = 'https://script.google.com/macros/s/AKfycbzXQ0VxgoMqotQqQgto14b32RAcrjQOvDiKBoeelUwXzpN93xgRlII9RZmzmN68xz1e/exec';
+const KEY = 'mc_token';
+const qs = new URLSearchParams(location.search);
+
+function stored() {
+  try {
+    const t = localStorage.getItem(KEY);
+    if (!t) return null;
+    const exp = JSON.parse(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp * 1000;
+    return exp - Date.now() > 60000 ? t : null;
+  } catch (e) { return null; }
+}
+
+function msg(t) { document.getElementById('msg').textContent = t || ''; }
+
+async function load(token) {
+  msg('Loading…');
+  const url = API + '?t=' + encodeURIComponent(token) + (qs.get('d') ? '&d=' + encodeURIComponent(qs.get('d')) : '') +
+    (qs.get('p') ? '&p=' + encodeURIComponent(qs.get('p')) : '');
+  let r;
+  try { r = await (await fetch(url)).json(); } catch (e) { msg('Could not load the issue. Try again in a minute.'); return; }
+  if (!r.ok && r.error === 'signin') {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    msg('Please sign in with your @craftflow.com account.');
+    document.getElementById('other').style.display = 'block';
+    return;
+  }
+  if (!r.ok) { msg('That page was not found.'); return; }
+  if (qs.get('p') === 'archive') { render(archive(r), r); return; }
+  render(r.html, r);
+}
+
+function bar(r) {
+  const base = location.pathname;
+  const fmt = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'});
+  const days = (r.dates || []).slice(0, 7).map(d => d === r.date ? '<b style="padding:4px 6px">' + fmt(d) + '</b>'
+    : '<a style="padding:4px 6px;color:#15123a" href="' + base + '?d=' + d + '">' + fmt(d) + '</a>').join('');
+  const logs = r.logs ? ' · <a style="padding:4px 6px;color:#15123a" href="' + base + '?d=' + (r.date || '') + '&p=log">Log</a>' : '';
+  return '<div style="font:13px Arial,sans-serif;text-align:center;padding:10px 8px;background:#f1efe9;line-height:2">' + days +
+    ' <a style="padding:4px 6px;color:#15123a" href="' + base + '?p=archive">All issues</a>' + logs + '</div>';
+}
+
+function archive(r) {
+  const base = location.pathname;
+  return '<div style="font-family:Arial,sans-serif;max-width:600px;margin:30px auto;padding:0 16px"><h1>The Morning Craft</h1><ul style="line-height:2.2">' +
+    (r.dates || []).map(d => '<li><a href="' + base + '?d=' + d + '">' + d + '</a></li>').join('') + '</ul></div>';
+}
+
+function render(html, r) {
+  const base = location.pathname;
+  // in-site links: old site links → this page; section links stay on the page
+  html = html.replace(/https:\/\/script\.google\.com\/a\/macros\/craftflow\.com\/s\/[A-Za-z0-9_-]+\/exec/g, base);
+  if (qs.get('s') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + qs.get('s'));
+  const doc = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' + bar(r) + html + bar(r);
+  document.open(); document.write(doc); document.close();
+  const go = () => { const id = location.hash.slice(1); const el = id && (document.getElementById(id) || document.querySelector('[name="' + id + '"]')); if (el) el.scrollIntoView(); };
+  setTimeout(go, 50); window.addEventListener('hashchange', go);
+}
+
+function onCredential(resp) {
+  try { localStorage.setItem(KEY, resp.credential); } catch (e) {}
+  load(resp.credential);
+}
+
+window.onload = () => {
+  const t = stored();
+  if (t) { load(t); return; }
+  google.accounts.id.initialize({client_id: CLIENT_ID, callback: onCredential, hd: 'craftflow.com', auto_select: true, itp_support: true});
+  google.accounts.id.renderButton(document.getElementById('signin'), {theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill'});
+  google.accounts.id.prompt();
+  document.getElementById('switch').onclick = (e) => { e.preventDefault(); google.accounts.id.disableAutoSelect(); location.reload(); };
+};
+</script>
+</body>
+</html>
