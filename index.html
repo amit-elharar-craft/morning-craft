@@ -50,6 +50,8 @@ async function load(cred) {
   if (r.session) { try { localStorage.setItem(KEY, r.session); } catch (e) {} }
   if (!r.ok && r.error === 'signin') {
     try { localStorage.removeItem(KEY); } catch (e) {}
+    document.getElementById('signin').style.display = 'inline-block';
+    document.getElementById('signin').onclick = (e) => { e.preventDefault(); signIn(true); };
     msg('Please sign in with your @craftflow.com account.');
     document.getElementById('other').style.display = 'block';
     return;
@@ -105,12 +107,18 @@ window.onload = () => {
     history.replaceState(null, '', location.pathname + back);
     qs.forEach((v, k) => qs.delete(k));
     new URLSearchParams(back).forEach((v, k) => qs.set(k, v));
+    document.getElementById('signin').style.display = 'none';
+    document.querySelector('.gate p').textContent = 'Signing you in…';
     load({google: h.get('id_token')});
     return;
   }
   if (qs.get('signout')) { try { localStorage.removeItem(KEY); } catch (e) {} }
   const t = stored();
-  if (t) { load({session: t}); return; }
+  if (t) {
+    document.getElementById('signin').style.display = 'none';
+    document.querySelector('.gate p').textContent = 'Opening the issue…';
+    load({session: t}); return;
+  }
   document.getElementById('signin').onclick = (e) => { e.preventDefault(); signIn(true); };
   document.getElementById('switch').onclick = (e) => { e.preventDefault(); try { localStorage.removeItem(KEY); } catch (x) {} signIn(true); };
 };
