@@ -1,23 +1,16 @@
-// The Morning Craft: Gifting board (?p=gifting). Data comes from the site API; Save/Submit post back to it.
+// The Morning Craft: Gifting (?p=gifting). Every item is one moment: a person + a signal on a day, with the agent's
+// personalized pick already filled in. The team reviews, edits, and submits; the order agent sends it.
 const Gifting = (() => {
   let API,
     session,
     board,
-    me,
     approver,
     tab,
-    filter,
-    query = "",
+    day,
+    filter = "todo",
     open = {};
   const LIMIT = 5000;
-  const TODO = ["new", "pending", "draft", "failed", "needs_info"];
-  const FILTERS = [
-    ["todo", "To do"],
-    ["submitted", "Submitted"],
-    ["sent", "Sent"],
-    ["skipped", "Skipped"],
-    ["all", "All"],
-  ];
+  const TODO = ["new", "draft", "asked", "pending", "failed", "needs_info"];
   const qs = new URLSearchParams(location.search);
 
   const esc = (x) =>
@@ -34,6 +27,14 @@ const Gifting = (() => {
     );
   const url = (u) => (/^https?:\/\//i.test(String(u || "")) ? esc(u) : "");
   const money = (c) => (c ? "$" + (c / 100).toFixed(c % 100 ? 2 : 0) : "");
+  const first = (p) => String(p.name || "").split(" ")[0];
+  const fmtDay = (d) =>
+    new Date(d + "T12:00:00Z").toLocaleDateString("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
   const ago = (t) => {
     if (!t) return "";
     const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -43,10 +44,7 @@ const Gifting = (() => {
         ? m + "m ago"
         : m < 1440
           ? Math.round(m / 60) + "h ago"
-          : new Date(t).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-            });
+          : fmtDay(String(t).slice(0, 10));
   };
   const who = (e) =>
     esc(
@@ -54,7 +52,6 @@ const Gifting = (() => {
         .split("@")[0]
         .replace(/^./, (c) => c.toUpperCase()),
     );
-  const key = (o) => (o ? (o.id ? "g:" + o.id : "u:" + o.url) : "");
   const initials = (n) =>
     esc(
       String(n || "?")
@@ -66,168 +63,103 @@ const Gifting = (() => {
     );
   const domain = (u) => {
     try {
-      return new URL(/^https?:/.test(u) ? u : "https://" + u).hostname.replace(
-        /^www\./,
-        "",
-      );
+      return new URL(u).hostname.replace(/^www\./, "");
     } catch (e) {
       return "";
     }
   };
+  const gkey = (o) => (o ? (o.id ? "g:" + o.id : "u:" + o.url) : "");
 
   const CSS = `
-  :root{--ink:#13235C;--cream:#fffaf2;--line:#e8e1d3;--soft:#f6f1e7;--muted:#6b6a75;--good:#1a7f37;--warn:#b26b00;--bad:#c62828;--accent:#ff7a45}
+  :root{--ink:#13235C;--cream:#fffaf2;--line:#e8e1d3;--soft:#f6f1e7;--muted:#6b6a75;--good:#1a7f37;--warn:#b26b00;--bad:#c62828;--accent:#ff7a45;--blue:#1d4ed8}
   body{margin:0;background:var(--cream);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
-  .g{max-width:980px;margin:0 auto;padding:24px 16px 120px}
-  .g h1{font-size:30px;margin:6px 0 4px}.g .sub{color:var(--muted);margin:0 0 18px}
-  .tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:14px}
-  .tab{border:0;background:none;padding:10px 14px;font:600 16px inherit;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}
-  .tab.on{color:var(--ink);border-color:var(--ink)}.tab .n{font-weight:500;font-size:13px;background:var(--soft);border-radius:999px;padding:1px 8px;margin-left:6px}
+  button,input,textarea{font-family:inherit}
+  .g{max-width:1000px;margin:0 auto;padding:22px 16px 110px}
+  .g h1{font-size:30px;margin:4px 0 2px}.sub{color:var(--muted);margin:0 0 16px}
+  .tabs{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-bottom:12px}
+  .tab{border:0;background:none;padding:10px 14px;font-weight:600;font-size:16px;color:var(--muted);cursor:pointer;border-bottom:3px solid transparent;margin-bottom:-2px}
+  .tab.on{color:var(--ink);border-color:var(--ink)}.tab small{font-weight:500;color:var(--muted);margin-left:6px}
+  .days{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
+  .day{flex:none;border:1px solid var(--line);background:#fff;border-radius:12px;padding:6px 12px;cursor:pointer;text-align:left;color:var(--ink)}
+  .day b{display:block;font-size:13px}.day span{font-size:12px;color:var(--muted)}.day.on{background:var(--ink);border-color:var(--ink);color:#fff}.day.on span{color:#cfd6f3}
   .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
-  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:13px inherit;color:var(--ink);cursor:pointer}
-  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
-  .search{flex:1;min-width:160px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font:14px inherit;background:#fff}
-  .btn{border:0;border-radius:10px;padding:9px 16px;font:600 14px inherit;cursor:pointer;background:var(--ink);color:#fff}
-  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn:disabled{opacity:.45;cursor:default}
-  .btn.go{background:var(--accent)}
-  .add{display:none;gap:8px;flex-wrap:wrap;background:#fff;border:1px dashed var(--line);border-radius:12px;padding:12px;margin-bottom:14px}
-  .add.on{display:flex}.add input{flex:1;min-width:200px}
-  input.f,textarea.f,select.f{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font:14px inherit;background:#fff;color:var(--ink);box-sizing:border-box}
-  textarea.f{width:100%;min-height:74px;resize:vertical}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink);cursor:pointer}.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .sp{flex:1}
+  .btn{border:0;border-radius:10px;padding:9px 16px;font-weight:600;font-size:14px;cursor:pointer;background:var(--ink);color:#fff}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}.btn.go{background:var(--accent)}.btn:disabled{opacity:.45;cursor:default}
+  .linkb{border:0;background:none;color:var(--blue);font-size:13px;padding:6px 0;cursor:pointer}
+  input.f,textarea.f{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:14px;background:#fff;color:var(--ink);box-sizing:border-box;width:100%}
+  textarea.f{min-height:96px;resize:vertical;line-height:1.45}
+  .add{display:none;gap:8px;flex-wrap:wrap;background:#fff;border:1px dashed var(--line);border-radius:12px;padding:12px;margin-bottom:14px}.add.on{display:flex}.add input{flex:1;min-width:200px;width:auto}
   .card{background:#fff;border:1px solid var(--line);border-radius:16px;margin-bottom:10px;overflow:hidden}
   .row{display:flex;gap:14px;align-items:center;padding:14px 16px;cursor:pointer}
-  .ph{position:relative;flex:none;width:52px;height:52px}
-  .ph img.p,.ph .ini{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--ink)}
+  .ph{flex:none;width:52px;height:52px}.ph img,.ph .ini{width:52px;height:52px;border-radius:50%;object-fit:cover;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:700}
   .ph img.co{object-fit:contain;background:#fff;border:1px solid var(--line);padding:9px;box-sizing:border-box}
-  .ph img.l{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:6px;background:#fff;border:2px solid #fff;object-fit:contain}
-  .who{flex:1;min-width:0}.who .nm{font-weight:700;font-size:16px}.who a{color:var(--ink);text-decoration:none}.who a:hover{text-decoration:underline}
-  .who .tt{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .why{font-size:13px;margin-top:3px}.occ{display:inline-block;background:#fff1e9;color:#a8431a;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:600;margin-right:6px}
+  .who{flex:1;min-width:0}.nm{font-weight:700;font-size:16px}.who a{color:var(--ink);text-decoration:none}.who a:hover{text-decoration:underline}
+  .tt{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sig{font-size:13px;margin-top:4px}.occ{display:inline-block;background:#fff1e9;color:#a8431a;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:6px}
   .tier{display:inline-block;background:var(--soft);border-radius:6px;padding:0 6px;font-size:12px;margin-left:4px}
-  .pick{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);max-width:220px}
-  .pick img{width:40px;height:40px;border-radius:8px;object-fit:cover;border:1px solid var(--line)}
+  .pick{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);max-width:230px}
+  .pick img,.pick .mini{width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex:none}
   .st{flex:none;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--soft)}
-  .st.sent{background:#e3fbef;color:var(--good)}.st.submitted,.st.ordering{background:#e8eefc;color:#1d4ed8}.st.failed,.st.needs_buy,.st.needs_info{background:#ffe9e6;color:var(--bad)}
-  .st.draft{background:#fff6d6;color:var(--warn)}
-  .body{border-top:1px solid var(--line);padding:16px;display:none;background:#fffdf9}.card.open .body{display:block}
+  .st.sent{background:#e3fbef;color:var(--good)}.st.submitted,.st.ordering{background:#e8eefc;color:var(--blue)}.st.failed,.st.needs_buy,.st.needs_info{background:#ffe9e6;color:var(--bad)}.st.draft{background:#fff6d6;color:var(--warn)}.st.asked{background:#f1e8ff;color:#6b21a8}
+  .body{border-top:1px solid var(--line);padding:16px;background:#fffdf9}
+  .why{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}.why a{color:var(--blue)}
   .seg{display:inline-flex;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:14px}
-  .seg button{border:0;background:none;padding:8px 16px;border-radius:9px;font:600 14px inherit;color:var(--muted);cursor:pointer}
-  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
-  .lbl{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 8px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
-  .tile{position:relative;border:2px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;overflow:hidden;display:flex;flex-direction:column}
-  .tile.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
-  .tile.on:after{content:"✓";position:absolute;top:8px;right:8px;background:var(--ink);color:#fff;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700}
-  .tile img{width:100%;aspect-ratio:1/1;object-fit:cover;background:var(--soft)}
-  .tile.tpl img{aspect-ratio:7/5;object-fit:contain;background:#f3f1ec}
-  .tile .ti{padding:8px 10px;font-size:13px;flex:1}.tile .tn{font-weight:600;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .tile .tb{color:var(--muted);font-size:12px}.tile .tp{display:flex;justify-content:space-between;align-items:center;margin-top:4px;font-weight:700}
-  .tile .tp a{font-weight:500;font-size:12px;color:#1d4ed8;text-decoration:none}
-  .tile .for{position:absolute;top:8px;left:8px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px}
-  .tile .over{position:absolute;top:8px;left:8px;background:#fff;color:var(--warn);font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;border:1px solid var(--line)}
-  .noimg{width:100%;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;font-size:34px;background:var(--soft)}
-  .paste{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.paste .u{flex:2;min-width:200px}.paste .n{flex:1;min-width:120px}.paste .pr{width:90px}
-  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.two{grid-template-columns:1fr}.pick{display:none}.row{gap:10px}}
-  .foot{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}.foot .hint{font-size:13px;color:var(--muted)}
+  .seg button{border:0;background:none;padding:8px 16px;border-radius:9px;font-weight:600;font-size:14px;color:var(--muted);cursor:pointer}
+  .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}.seg i{font-style:normal;color:var(--accent);font-size:11px;margin-left:4px}
+  .lbl{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:14px 0 8px}.lbl em{font-style:normal;text-transform:none;letter-spacing:0;color:var(--accent);font-weight:600;margin-left:6px}
+  .lay{display:grid;grid-template-columns:330px 1fr;gap:18px}@media(max-width:720px){.lay{grid-template-columns:1fr!important}.pick{display:none}}
+  .front{width:330px;max-width:100%;height:255px;border-radius:10px;overflow:hidden;box-shadow:0 6px 18px rgba(19,35,92,.18);background:#13235C}
+  .front img{width:100%;height:100%;object-fit:cover}.front iframe{border:0;width:528px;height:408px;transform:scale(.625);transform-origin:0 0;pointer-events:none}
+  .alts{display:flex;gap:10px;flex-wrap:wrap}
+  .alt{width:150px;border:2px solid var(--line);border-radius:12px;background:#fff;cursor:pointer;overflow:hidden;position:relative}
+  .alt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
+  .alt .th{height:108px;overflow:hidden;background:#13235C}.alt .th img{width:100%;height:100%;object-fit:cover}.alt .th iframe{border:0;width:528px;height:408px;transform:scale(.284);transform-origin:0 0;pointer-events:none}
+  .alt .tx{padding:6px 8px;font-size:12px}.alt .tx b{display:block;font-size:13px}
+  .rec{position:absolute;top:6px;left:6px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;z-index:1}
+  .gifts{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+  .gt{border:2px solid var(--line);border-radius:14px;background:#fff;cursor:pointer;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  .gt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
+  .gt img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gt .ni{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:36px;background:var(--soft)}
+  .gt .tx{padding:10px 12px;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}.gt .tx b{font-size:14px;line-height:1.25}
+  .gt .wy{color:var(--ink);background:#fff7f2;border-radius:8px;padding:5px 8px;margin-top:4px}
+  .gt .pr{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;font-weight:700}.gt .pr a{font-weight:500;color:var(--blue);text-decoration:none}
+  .over{position:absolute;top:8px;right:8px;background:#fff;color:var(--warn);font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;border:1px solid var(--line)}
+  .more{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}.more input{flex:1;min-width:220px;width:auto}
+  .asked{background:#f6efff;color:#6b21a8;border-radius:10px;padding:8px 12px;font-size:13px;margin-top:10px}
+  .foot{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}.hint{font-size:13px;color:var(--muted)}
   .msg{font-size:13px;margin-left:auto}.msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
-  button,input,textarea,select{font-family:inherit}
-  .sugg{font-weight:500;text-transform:none;letter-spacing:0;color:var(--accent);margin-left:6px}
-  .link{border:0;background:none;color:#1d4ed8;font:13px inherit;padding:4px 0;cursor:pointer}
-  .hist{font-size:12px;color:var(--muted);margin-top:12px}
+  .hist{font-size:12px;color:var(--muted);margin-top:10px}
   .empty{text-align:center;color:var(--muted);padding:40px 0}
-  .sticky{position:fixed;left:0;right:0;bottom:0;background:rgba(19,35,92,.97);color:#fff;padding:12px 16px;display:none;justify-content:center;gap:14px;align-items:center;z-index:5}
-  .sticky.on{display:flex}
+  .sticky{position:fixed;left:0;right:0;bottom:0;background:rgba(19,35,92,.97);color:#fff;padding:12px 16px;display:none;justify-content:center;gap:14px;align-items:center;z-index:5}.sticky.on{display:flex}
   `;
 
-  function post(body) {
-    return fetch(API, {
+  const post = (body) =>
+    fetch(API, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(Object.assign({ s: session }, body)),
     }).then((r) => r.json());
+  const items = () => Object.values(board.people || {}).filter((p) => p.date);
+  const tpl = (id) =>
+    (board.templates || []).find((t) => String(t.id) === String(id));
+
+  function front(t) {
+    if (!t) return "";
+    if (t.html)
+      return '<iframe srcdoc="' + esc(t.html) + '" tabindex="-1"></iframe>';
+    return url(t.thumb) ? '<img src="' + url(t.thumb) + '" alt="">' : "";
   }
 
-  const people = () => Object.values(board.people || {});
-  const inTab = (p) => (p.tab || "prospect") === tab;
-  const matches = (p) => {
-    const s = p.status || "new";
-    const f =
-      filter === "all" ||
-      (filter === "todo"
-        ? TODO.indexOf(s) >= 0
-        : filter === "submitted"
-          ? s === "submitted" || s === "ordering"
-          : s === filter);
-    const q = query.toLowerCase();
-    return (
-      f &&
-      (!q ||
-        [p.name, p.company, p.title, p.occasion]
-          .join(" ")
-          .toLowerCase()
-          .indexOf(q) >= 0)
-    );
-  };
-
-  function options(p) {
-    const own = (p.options || []).map((o) => Object.assign({ mine: true }, o));
-    const seen = {};
-    return own.concat(board.shelf || []).filter((o) => {
-      const k = key(o);
-      if (seen[k]) return false;
-      seen[k] = 1;
-      return true;
-    });
-  }
-
-  function templates() {
-    return board.templates || [];
-  }
-  function template(id) {
-    return templates().find((t) => String(t.id) === String(id));
-  }
-  function fill(msg, p) {
-    const first = String(p.name || "").split(" ")[0];
-    return String(msg || "")
-      .replace(/%FIRST_NAME%/g, first)
-      .replace(/%COMPANY%/g, p.company || "your");
-  }
-
-  const LINES = [
-    [/promot/, "Congrats on the promotion, {first}! Well deserved."],
-    [/new role|new job|hire/, "Congrats on the new role at {company}, {first}! Wishing you a great start."],
-    [/location/, "Congrats on the new location, {first}! Exciting times for the {company} team."],
-    [/award|rank|recogn/, "Congrats on the recognition, {first}! Well earned by you and the {company} team."],
-    [/deal|acqui|big news/, "Congrats on the big news at {company}, {first}! Exciting times ahead."],
-    [/holiday/, "Happy holidays, {first}! Wishing you and the {company} team a great year ahead."],
-    [/welcome/, "Welcome to Craft, {first}! We're excited to work with the {company} team."],
-    [/meeting/, "Thanks for taking the time to meet with us, {first}. It was great to learn about {company}."],
-  ];
-  function suggestNote(p) {
-    const o = String(p.occasion || "").toLowerCase();
-    const hit = LINES.find((l) => l[0].test(o));
-    const line = hit
-      ? hit[1]
-      : p.tab === "customer"
-        ? "Thank you for being such a great partner this year, {first}. We love working with the {company} team."
-        : "A small thank you from all of us at Craft, {first}.";
-    return line
-      .replace(/\{first\}/g, String(p.name || "").split(" ")[0] || "there")
-      .replace(/\{company\}/g, p.company || "your");
-  }
-  function suggestLetter(p) {
-    const t = template((p.letter || {}).template_id);
-    if (t && t.message) return fill(t.message, p);
-    return "Hi " + (String(p.name || "").split(" ")[0] || "there") + ",\n\n" + suggestNote(p) + "\n\nCheers,\nThe Craft team";
-  }
-
-  function statusLine(p) {
+  function statusPill(p) {
     const s = p.status || "new";
     const label =
       {
-        new: "To do",
+        new: "Ready to review",
         pending: "Adding…",
         draft: "Draft",
+        asked: "Finding options…",
         submitted: "Submitted",
         ordering: "Ordering",
         sent: "Sent",
@@ -236,57 +168,43 @@ const Gifting = (() => {
         needs_buy: "Buy by hand",
         needs_info: "Needs info",
       }[s] || s;
-    return '<span class="st ' + esc(s) + '">' + esc(label) + "</span>";
-  }
-
-  function pickSummary(p) {
-    if (p.choice === "gift" && p.gift)
-      return (
-        (url(p.gift.image)
-          ? '<img src="' + url(p.gift.image) + '" alt="">'
-          : "🎁 ") +
-        "<span>" +
-        esc(p.gift.name || "Gift") +
-        "</span>"
-      );
-    if (p.choice === "letter" && p.letter && p.letter.design_url)
-      return "🔗 <span>Pasted design</span>";
-    if (p.choice === "letter" && p.letter) {
-      const t = template(p.letter.template_id);
-      return (
-        (t && url(t.thumb)
-          ? '<img src="' + url(t.thumb) + '" alt="">'
-          : "✉️ ") +
-        "<span>" +
-        esc(t ? t.name.replace(/^Craft · /, "") : "New design") +
-        "</span>"
-      );
-    }
-    return "";
+    return '<span class="st ' + esc(s) + '">' + label + "</span>";
   }
 
   function header(p) {
     const logo = p.domain
-      ? "https://www.google.com/s2/favicons?sz=64&domain=" +
+      ? "https://www.google.com/s2/favicons?sz=128&domain=" +
         encodeURIComponent(p.domain)
       : "";
+    const sig = p.signal || {};
+    let pick = "";
+    if (p.choice === "gift" && p.gift)
+      pick =
+        (url(p.gift.image)
+          ? '<img src="' + url(p.gift.image) + '" alt="">'
+          : "") +
+        "<span>" +
+        esc(p.gift.name || "Gift") +
+        "</span>";
+    if (p.choice === "letter") {
+      const t = tpl((p.letter || {}).design);
+      pick =
+        (t && t.thumb
+          ? '<img src="' + url(t.thumb) + '" alt="">'
+          : '<span class="mini" style="background:#13235C"></span>') +
+        "<span>Letter · " +
+        esc(t ? t.name : "card") +
+        "</span>";
+    }
     return (
       '<div class="row" data-toggle="' +
       esc(p.id) +
-      '">' +
-      '<div class="ph">' +
+      '"><div class="ph">' +
       (url(p.photo)
-        ? '<img class="p" src="' +
-          url(p.photo) +
-          '" alt="" onerror="this.outerHTML=\'<div class=ini>' +
-          initials(p.name) +
-          "</div>'\">"
+        ? '<img src="' + url(p.photo) + '" alt="">'
         : logo
-          ? '<img class="p co" src="' +
-            esc(logo.replace("sz=64", "sz=128")) +
-            '" alt="">'
+          ? '<img class="co" src="' + esc(logo) + '" alt="">'
           : '<div class="ini">' + initials(p.name) + "</div>") +
-      (logo && url(p.photo) ? '<img class="l" src="' + esc(logo) + '" alt="">' : "") +
       "</div>" +
       '<div class="who"><div class="nm">' +
       (url(p.contact_url)
@@ -298,68 +216,151 @@ const Gifting = (() => {
         : esc(p.name || "New person")) +
       "</div>" +
       '<div class="tt">' +
-      esc(p.title || "") +
+      esc(p.title) +
       (p.title && p.company ? " · " : "") +
       (url(p.account_url)
         ? '<a href="' +
           url(p.account_url) +
           '" target="_blank">' +
-          esc(p.company || "") +
+          esc(p.company) +
           "</a>"
-        : esc(p.company || "")) +
+        : esc(p.company)) +
       (p.tier ? '<span class="tier">' + esc(p.tier) + "</span>" : "") +
       (p.owner ? " · " + esc(p.owner) : "") +
       "</div>" +
-      (p.occasion || p.why
-        ? '<div class="why">' +
-          (p.occasion
-            ? '<span class="occ">' + esc(p.occasion) + "</span>"
-            : "") +
-          esc(p.why || "") +
-          "</div>"
-        : "") +
-      "</div>" +
+      '<div class="sig">' +
+      (sig.type ? '<span class="occ">' + esc(sig.type) + "</span>" : "") +
+      esc(sig.line || p.ask || "") +
+      "</div></div>" +
       '<div class="pick">' +
-      pickSummary(p) +
+      pick +
       "</div>" +
-      statusLine(p) +
+      statusPill(p) +
       "</div>"
     );
   }
 
-  function giftPanel(p, locked) {
-    const sel = key(p.gift);
-    const tiles = options(p)
-      .map((o) => {
-        const k = key(o),
-          over = (o.price_cents || 0) > LIMIT;
-        return (
-          '<div class="tile' +
-          (k === sel ? " on" : "") +
+  function moreBox(p, kind, ph) {
+    return (
+      '<div class="more"><input class="f" data-f="ask" placeholder="' +
+      esc(ph) +
+      '"><button class="btn ghost" data-act="ask" data-kind="' +
+      kind +
+      '">Find similar</button>' +
+      '<input class="f" data-f="link" placeholder="' +
+      (kind === "gift"
+        ? "Or paste a link to a gift"
+        : "Or paste an image link of another card") +
+      '"><button class="btn ghost" data-act="link" data-kind="' +
+      kind +
+      '">Use link</button></div>' +
+      (p.status === "asked" && p.ask
+        ? '<div class="asked">Looking for more options: "' +
+          esc(p.ask) +
+          '". They show up here within 10 minutes.</div>'
+        : "")
+    );
+  }
+
+  function letterView(p) {
+    const L = p.letter || {},
+      cur = String(L.design || "");
+    const ids = [String(p.design || "")]
+      .concat((p.letter_alts || []).map((a) => String(a.id)))
+      .concat([cur])
+      .filter((v, i, a) => v && a.indexOf(v) === i);
+    const whyOf = (id) =>
+      ((p.letter_alts || []).find((a) => String(a.id) === id) || {}).why ||
+      (id === String(p.design) ? p.design_why || "" : "");
+    const tile = (id, rec) => {
+      const x = tpl(id);
+      return x
+        ? '<div class="alt' +
+            (id === cur && !L.front_image_url ? " on" : "") +
+            '" data-design="' +
+            esc(id) +
+            '">' +
+            (rec ? '<span class="rec">Recommended</span>' : "") +
+            '<div class="th">' +
+            front(x) +
+            '</div><div class="tx"><b>' +
+            esc(x.name) +
+            "</b>" +
+            esc(whyOf(id)) +
+            "</div></div>"
+        : "";
+    };
+    const others = (board.templates || []).filter(
+      (x) => ids.indexOf(String(x.id)) < 0,
+    );
+    return (
+      '<div class="lay"><div><div class="front">' +
+      (L.front_image_url
+        ? '<img src="' + url(L.front_image_url) + '" alt="">'
+        : front(tpl(cur))) +
+      "</div>" +
+      '<div class="lbl">Card</div><div class="alts">' +
+      ids.map((id) => tile(id, id === String(p.design))).join("") +
+      "</div>" +
+      (others.length
+        ? '<button class="linkb" data-act="all">' +
+          (open[p.id + ":all"]
+            ? "Hide other templates"
+            : "Other Craft templates (" + others.length + ")") +
+          "</button>" +
+          (open[p.id + ":all"]
+            ? '<div class="alts">' +
+              others.map((x) => tile(String(x.id), false)).join("") +
+              "</div>"
+            : "")
+        : "") +
+      '</div><div><div class="lbl" style="margin-top:0">Message <em>written for ' +
+      esc(first(p)) +
+      ", edit freely</em></div>" +
+      '<textarea class="f" data-f="lmsg" style="min-height:150px">' +
+      esc(L.message || p.message || "") +
+      "</textarea>" +
+      '<div class="lbl">Mail to</div><textarea class="f" data-f="address" style="min-height:56px" placeholder="Street, city, state ZIP">' +
+      esc(p.address || "") +
+      "</textarea>" +
+      moreBox(
+        p,
+        "letter",
+        'Something else? e.g. "more casual", "mention the new branch"',
+      ) +
+      "</div></div>"
+    );
+  }
+
+  function giftView(p) {
+    const sel = gkey(p.gift);
+    const tiles = (p.gifts || [])
+      .map(
+        (o, i) =>
+          '<div class="gt' +
+          (gkey(o) === sel ? " on" : "") +
           '" data-gift="' +
-          esc(k) +
-          '" title="' +
-          esc(o.desc || "") +
+          esc(gkey(o)) +
           '">' +
+          (o.source === "link"
+            ? '<span class="rec" style="background:var(--ink)">Pasted</span>'
+            : i === 0
+              ? '<span class="rec">Recommended</span>'
+              : "") +
+          ((o.price_cents || 0) > LIMIT
+            ? '<span class="over">Amit or Tal</span>'
+            : "") +
           (url(o.image)
             ? '<img src="' + url(o.image) + '" alt="" loading="lazy">'
-            : '<div class="noimg">🎁</div>') +
-          (o.mine
-            ? '<span class="for">' +
-              (o.source === "link"
-                ? "Pasted"
-                : "For " + esc(String(p.name || "").split(" ")[0])) +
-              "</span>"
-            : over
-              ? '<span class="over">Amit or Tal</span>'
-              : "") +
-          '<div class="ti"><div class="tn">' +
+            : '<div class="ni">🎁</div>') +
+          '<div class="tx"><b>' +
           esc(o.name || domain(o.url) || "Gift") +
-          '</div><div class="tb">' +
+          '</b><span class="hint">' +
           esc(o.brand || domain(o.url)) +
-          "</div>" +
-          '<div class="tp"><span>' +
-          (money(o.price_cents) || "—") +
+          "</span>" +
+          (o.why ? '<span class="wy">' + esc(o.why) + "</span>" : "") +
+          '<div class="pr"><span>' +
+          (money(o.price_cents) || "") +
           "</span>" +
           (url(o.link || o.url)
             ? '<a href="' +
@@ -368,202 +369,228 @@ const Gifting = (() => {
               (o.source === "link" ? "Open ↗" : "Shop ↗") +
               "</a>"
             : "") +
-          "</div></div></div>"
-        );
-      })
-      .join("");
-    return (
-      '<div class="lbl">Pick a gift</div><div class="grid">' +
-      (tiles || '<div class="empty">No gifts on the shelf yet</div>') +
-      "</div>" +
-      (locked
-        ? ""
-        : '<div class="paste"><input class="f u" placeholder="Or paste a link to any other gift" data-f="pu"><input class="f n" placeholder="Name (optional)" data-f="pn">' +
-          '<input class="f pr" placeholder="$ price" data-f="pp" inputmode="decimal"><button class="btn ghost" data-act="addlink">Add</button></div>') +
-      '<div class="two"><div><div class="lbl">Gift note <span class="sugg">suggested, edit it freely</span></div><textarea class="f" data-f="note">' +
-      esc(p.note || suggestNote(p)) +
-      '</textarea><button class="link" data-act="suggest-note">↺ Suggest again</button></div>' +
-      '<div><div class="lbl">Their email (the gift link goes here)</div><input class="f" style="width:100%" data-f="email" value="' +
-      esc(p.email || "") +
-      '" placeholder="name@company.com">' +
-      '<div class="hist">They pick the shipping address themselves.</div></div></div>'
-    );
-  }
-
-  function letterPanel(p) {
-    const L = p.letter || {};
-    const pasted = url(L.design_url)
-      ? '<div class="tile tpl on" data-tpl="pasted"><div class="noimg" style="aspect-ratio:7/5;font-size:28px">🔗</div>' +
-        '<span class="for">Pasted</span><div class="ti"><div class="tn">' +
-        esc(domain(L.design_url) || "Your design") +
-        '</div><div class="tp"><span></span><a href="' +
-        url(L.design_url) +
-        '" target="_blank" onclick="event.stopPropagation()">Open ↗</a></div></div></div>'
-      : "";
-    const tiles = pasted + templates()
-      .map(
-        (t) =>
-          '<div class="tile tpl' +
-          (!L.design_url && String(t.id) === String(L.template_id) ? " on" : "") +
-          '" data-tpl="' +
-          esc(t.id) +
-          '">' +
-          (url(t.thumb)
-            ? '<img src="' + url(t.thumb) + '" alt="" loading="lazy">'
-            : '<div class="noimg">✉️</div>') +
-          (String(t.id) === String(p.suggested_template)
-            ? '<span class="for">Suggested</span>'
-            : "") +
-          '<div class="ti"><div class="tn">' +
-          esc(String(t.name).replace(/^Craft · /, "")) +
-          "</div>" +
-          (url(t.share)
-            ? '<div class="tp"><span></span><a href="' +
-              url(t.share) +
-              '" target="_blank" onclick="event.stopPropagation()">Preview ↗</a></div>'
-            : "") +
-          "</div></div>",
+          "</div></div></div>",
       )
       .join("");
     return (
-      '<div class="lbl">Pick a letter (Craft\'s saved templates)</div><div class="grid">' +
-      tiles +
+      '<div class="gifts">' +
+      (tiles || '<div class="hint">No gift ideas yet. Ask below.</div>') +
       "</div>" +
-      '<div class="paste"><input class="f u" placeholder="Or paste a link to another design (thanks.io, Canva, an image)" data-f="ldesign">' +
-      '<button class="btn ghost" data-act="usedesign">Use it</button></div>' +
-      '<div class="two"><div><div class="lbl">Message <span class="sugg">suggested, edit it freely</span></div><textarea class="f" data-f="lmsg" style="min-height:120px">' +
-      esc(L.message || suggestLetter(p)) +
-      '</textarea><button class="link" data-act="suggest-msg">↺ Suggest again</button></div>' +
-      '<div><div class="lbl">Mail to</div><textarea class="f" data-f="address" placeholder="Street, city, state ZIP">' +
-      esc(p.address || "") +
-      "</textarea>" +
-      '<div class="lbl">None of these fit?</div><input class="f" style="width:100%" data-f="newdesign" value="' +
-      esc(L.new_design || "") +
-      '" placeholder="Describe a new design (only if needed)"></div></div>'
+      '<div class="lay" style="grid-template-columns:1fr 1fr;margin-top:4px"><div><div class="lbl">Gift note <em>written for ' +
+      esc(first(p)) +
+      ", edit freely</em></div>" +
+      '<textarea class="f" data-f="note">' +
+      esc(p.note || "") +
+      "</textarea></div>" +
+      '<div><div class="lbl">Their email (Goody sends the gift link here)</div><input class="f" data-f="email" value="' +
+      esc(p.email || "") +
+      '"><div class="hist">They add their own shipping address.</div></div></div>' +
+      moreBox(
+        p,
+        "gift",
+        'Something else? e.g. "something for golf", "under $30"',
+      )
     );
   }
 
   function card(p) {
+    if (!open[p.id])
+      return (
+        '<div class="card" data-id="' + esc(p.id) + '">' + header(p) + "</div>"
+      );
     const locked =
       ["submitted", "ordering", "sent", "needs_buy"].indexOf(p.status) >= 0;
-    const isOpen = open[p.id];
-    let body = "";
-    if (isOpen) {
-      const c = p.choice || "";
-      const over =
-        c === "gift" &&
-        p.gift &&
-        (p.gift.price_cents || 0) > LIMIT &&
-        !approver;
-      body =
-        '<div class="body"' +
-        (locked ? ' style="pointer-events:none;opacity:.75"' : "") +
-        ">" +
-        (p.status_note
-          ? '<div class="hist" style="color:var(--bad);font-size:14px;margin:0 0 12px">' +
-            esc(p.status_note) +
-            "</div>"
-          : "") +
-        '<div class="seg">' +
-        [
-          ["gift", "🎁 Gift"],
-          ["letter", "✉️ Letter"],
-          ["skip", "Skip"],
-        ]
-          .map(
-            (o) =>
-              '<button data-choice="' +
-              o[0] +
-              '" class="' +
-              (c === o[0] ? "on" : "") +
-              '">' +
-              o[1] +
-              "</button>",
-          )
-          .join("") +
-        "</div>" +
-        (c === "gift"
-          ? giftPanel(p, locked)
-          : c === "letter"
-            ? letterPanel(p)
-            : c === "skip"
-              ? '<div class="hist">Skipped. Nothing will be sent.</div>'
-              : '<div class="hist">Choose a gift or a letter.</div>') +
-        '</div><div class="body" style="padding-top:0;border-top:0">' +
-        (locked
-          ? '<div class="foot">' +
-            (p.status === "submitted"
-              ? '<button class="btn ghost" data-act="cancel">Cancel submit</button>'
-              : "") +
-            '<span class="hint">' +
-            esc(
-              p.status === "sent"
-                ? "Sent " +
-                    ago(p.sent_at) +
-                    (p.order_id ? " · order " + p.order_id : "") +
-                    " · logged in Lightfield"
-                : p.status === "needs_buy"
-                  ? "This link can't be ordered automatically. Buy it by hand, then mark it in Lightfield."
-                  : "Submitted by " +
-                    who(p.submitted_by) +
-                    " " +
-                    ago(p.submitted_at) +
-                    ". The order agent picks it up within 10 minutes.",
-            ) +
-            "</span></div>"
-          : '<div class="foot"><button class="btn ghost" data-act="save">Save</button><button class="btn go" data-act="submit"' +
-            (over || c === "skip" || !c ? " disabled" : "") +
-            ">Submit</button>" +
-            '<span class="hint">' +
-            (over
-              ? "Over $50: Amit or Tal submits this one."
-              : p.edited_by
-                ? "Saved by " + who(p.edited_by) + " " + ago(p.edited_at)
-                : "Anyone can submit up to $50.") +
-            '</span><span class="msg" data-msg></span></div>') +
-        ((p.history || []).length
-          ? '<div class="hist">' +
-            p.history
-              .slice(-4)
-              .reverse()
-              .map((h) => who(h.by) + " " + esc(h.what) + " " + ago(h.t))
-              .join(" · ") +
-            "</div>"
-          : "") +
-        "</div>";
-    }
+    const c = p.choice || "",
+      sig = p.signal || {};
+    const over =
+      c === "gift" && p.gift && (p.gift.price_cents || 0) > LIMIT && !approver;
+    const seg = [
+      ["letter", "✉️ Letter"],
+      ["gift", "🎁 Gift"],
+      ["skip", "Skip"],
+    ]
+      .map(
+        (o) =>
+          '<button data-choice="' +
+          o[0] +
+          '" class="' +
+          (c === o[0] ? "on" : "") +
+          '">' +
+          o[1] +
+          (p.rec === o[0] ? "<i>★ recommended</i>" : "") +
+          "</button>",
+      )
+      .join("");
     return (
-      '<div class="card' +
-      (isOpen ? " open" : "") +
-      '" data-id="' +
+      '<div class="card" data-id="' +
       esc(p.id) +
       '">' +
       header(p) +
-      body +
-      "</div>"
+      '<div class="body">' +
+      '<div class="why"><b>Why now:</b> ' +
+      esc(sig.line || p.ask || "") +
+      (url(sig.source_url)
+        ? ' <a href="' + url(sig.source_url) + '" target="_blank">source ↗</a>'
+        : "") +
+      (p.about
+        ? "<br><b>About " + esc(first(p)) + ":</b> " + esc(p.about)
+        : "") +
+      (p.status_note
+        ? '<br><b style="color:var(--bad)">' + esc(p.status_note) + "</b>"
+        : "") +
+      "</div>" +
+      "<div" +
+      (locked ? ' style="pointer-events:none;opacity:.7"' : "") +
+      '><div class="seg">' +
+      seg +
+      "</div>" +
+      (c === "letter"
+        ? letterView(p)
+        : c === "gift"
+          ? giftView(p)
+          : '<div class="hint">Skipped. Nothing will be sent.</div>') +
+      "</div>" +
+      (locked
+        ? '<div class="foot">' +
+          (p.status === "submitted"
+            ? '<button class="btn ghost" data-act="cancel">Cancel submit</button>'
+            : "") +
+          '<span class="hint">' +
+          esc(
+            p.status === "sent"
+              ? "Sent " +
+                  ago(p.sent_at) +
+                  (p.order_id ? " · order " + p.order_id : "") +
+                  " · logged in Lightfield"
+              : p.status === "needs_buy"
+                ? "Not orderable automatically. Buy it from the link and add a Lightfield note."
+                : "Submitted by " +
+                  who(p.submitted_by) +
+                  " " +
+                  ago(p.submitted_at) +
+                  ". Sent within 10 minutes.",
+          ) +
+          "</span></div>"
+        : '<div class="foot"><button class="btn ghost" data-act="save">Save</button><button class="btn go" data-act="submit"' +
+          (over || c === "skip" || !c ? " disabled" : "") +
+          ">Submit</button>" +
+          '<span class="hint">' +
+          (over
+            ? "Over $50: Amit or Tal submits this one."
+            : p.edited_by
+              ? "Saved by " + who(p.edited_by) + " " + ago(p.edited_at)
+              : "Anyone can submit up to $50.") +
+          '</span><span class="msg" data-msg></span></div>') +
+      ((p.history || []).length
+        ? '<div class="hist">' +
+          p.history
+            .slice(-4)
+            .reverse()
+            .map((h) => who(h.by) + " " + esc(h.what) + " " + ago(h.t))
+            .join(" · ") +
+          "</div>"
+        : "") +
+      "</div></div>"
     );
   }
 
-  function counts() {
-    const c = { prospect: 0, customer: 0 };
-    people().forEach((p) => {
-      if (TODO.indexOf(p.status || "new") >= 0) c[p.tab || "prospect"]++;
-    });
-    return c;
-  }
-
   function draw() {
-    const c = counts();
-    const list = people()
-      .filter(inTab)
-      .filter(matches)
+    const all = items().filter((p) => (p.tab || "prospect") === tab);
+    const days = {};
+    all.forEach((p) => (days[p.date] = days[p.date] || []).push(p));
+    const dates = Object.keys(days).sort().reverse();
+    if (!day || (day !== "all" && !days[day])) day = dates[0] || "all";
+    const st = (p) => p.status || "new";
+    const list = all
+      .filter((p) => day === "all" || p.date === day)
+      .filter(
+        (p) =>
+          filter === "all" ||
+          (filter === "todo"
+            ? TODO.indexOf(st(p)) >= 0
+            : filter === "submitted"
+              ? ["submitted", "ordering"].indexOf(st(p)) >= 0
+              : st(p) === filter),
+      )
       .sort(
         (a, b) =>
-          (TODO.indexOf(b.status || "new") >= 0) -
-            (TODO.indexOf(a.status || "new") >= 0) ||
-          String(b.added_at || "").localeCompare(String(a.added_at || "")),
+          String(b.date).localeCompare(String(a.date)) ||
+          String(a.name).localeCompare(String(b.name)),
       );
-    const drafts = people().filter(
+    const tabCount = (t) =>
+      items().filter(
+        (p) =>
+          (p.tab || "prospect") === t && TODO.indexOf(p.status || "new") >= 0,
+      ).length;
+    document.getElementById("g-root").innerHTML =
+      '<div class="tabs">' +
+      [
+        ["prospect", "Prospects", "GTM"],
+        ["customer", "Customers", "Customer success"],
+      ]
+        .map(
+          (t) =>
+            '<button class="tab' +
+            (tab === t[0] ? " on" : "") +
+            '" data-tab="' +
+            t[0] +
+            '">' +
+            t[1] +
+            "<small>" +
+            t[2] +
+            " · " +
+            tabCount(t[0]) +
+            " to review</small></button>",
+        )
+        .join("") +
+      "</div>" +
+      '<div class="days">' +
+      dates
+        .map(
+          (d) =>
+            '<button class="day' +
+            (day === d ? " on" : "") +
+            '" data-day="' +
+            d +
+            '"><b>' +
+            fmtDay(d) +
+            "</b><span>" +
+            days[d].length +
+            " " +
+            (days[d].length === 1 ? "person" : "people") +
+            "</span></button>",
+        )
+        .join("") +
+      '<button class="day' +
+      (day === "all" ? " on" : "") +
+      '" data-day="all"><b>All days</b><span>' +
+      all.length +
+      " total</span></button></div>" +
+      '<div class="bar">' +
+      [
+        ["todo", "To review"],
+        ["submitted", "Submitted"],
+        ["sent", "Sent"],
+        ["skipped", "Skipped"],
+        ["all", "All"],
+      ]
+        .map(
+          (f) =>
+            '<button class="chip' +
+            (filter === f[0] ? " on" : "") +
+            '" data-filter="' +
+            f[0] +
+            '">' +
+            f[1] +
+            "</button>",
+        )
+        .join("") +
+      '<span class="sp"></span><button class="btn ghost" data-act="showadd">+ Add a person</button></div>' +
+      '<div class="add" id="g-add"><input class="f" id="g-addurl" placeholder="Lightfield contact link"><input class="f" id="g-addocc" placeholder="What happened? (birthday, referral, new role…)">' +
+      '<button class="btn" data-act="add">Add</button><span class="msg" id="g-addmsg"></span></div>' +
+      (list.map(card).join("") ||
+        '<div class="empty">Nothing to review here.</div>');
+    const ready = items().filter(
       (p) =>
         p.status === "draft" &&
         p.choice &&
@@ -574,59 +601,22 @@ const Gifting = (() => {
           !approver
         ),
     );
-    document.getElementById("g-root").innerHTML =
-      '<div class="tabs">' +
-      [
-        ["prospect", "Prospects"],
-        ["customer", "Customers"],
-      ]
-        .map(
-          (t) =>
-            '<button class="tab' +
-            (tab === t[0] ? " on" : "") +
-            '" data-tab="' +
-            t[0] +
-            '">' +
-            t[1] +
-            '<span class="n">' +
-            c[t[0]] +
-            " to do</span></button>",
-        )
-        .join("") +
-      "</div>" +
-      '<div class="bar">' +
-      FILTERS.map(
-        (f) =>
-          '<button class="chip' +
-          (filter === f[0] ? " on" : "") +
-          '" data-filter="' +
-          f[0] +
-          '">' +
-          f[1] +
-          "</button>",
-      ).join("") +
-      '<input class="search" placeholder="Search name or company" value="' +
-      esc(query) +
-      '" id="g-q"><button class="btn ghost" data-act="showadd">+ Add a person</button></div>' +
-      '<div class="add" id="g-add"><input class="f" id="g-addurl" placeholder="Lightfield contact link"><input class="f" id="g-addocc" placeholder="Occasion (new role, thank you, renewal…)" style="max-width:260px">' +
-      '<button class="btn" data-act="add">Add</button><span class="msg" id="g-addmsg"></span></div>' +
-      (list.map(card).join("") ||
-        '<div class="empty">Nothing here. Switch the filter or add a person.</div>');
-    const st = document.getElementById("g-sticky");
-    st.className = "sticky" + (drafts.length ? " on" : "");
-    st.innerHTML = drafts.length
+    const s = document.getElementById("g-sticky");
+    s.className = "sticky" + (ready.length ? " on" : "");
+    s.innerHTML = ready.length
       ? "<span>" +
-        drafts.length +
+        ready.length +
         " saved draft" +
-        (drafts.length > 1 ? "s" : "") +
+        (ready.length > 1 ? "s" : "") +
         ' ready</span><button class="btn go" data-act="submitall">Submit all</button>'
       : "";
+    setUrl();
   }
 
-  function readForm(cardEl, p) {
+  function readForm(el, p) {
     const v = (f) => {
-      const el = cardEl.querySelector('[data-f="' + f + '"]');
-      return el ? el.value.trim() : null;
+      const x = el.querySelector('[data-f="' + f + '"]');
+      return x ? x.value.trim() : null;
     };
     const patch = { choice: p.choice || "" };
     if (p.choice === "gift") {
@@ -635,31 +625,33 @@ const Gifting = (() => {
       if (v("email") != null) patch.email = v("email");
     }
     if (p.choice === "letter") {
-      patch.letter = Object.assign({}, p.letter || {}, {
-        message: v("lmsg") || "",
-        new_design: v("newdesign") || "",
-      });
+      patch.letter = Object.assign({}, p.letter || {});
+      if (v("lmsg") != null) patch.letter.message = v("lmsg");
       if (v("address") != null) patch.address = v("address");
     }
     return patch;
   }
-
-  function flash(cardEl, text, bad) {
-    const m = cardEl && cardEl.querySelector("[data-msg]");
+  const cardEl = (id) =>
+    document.querySelector(
+      '.card[data-id="' + String(id).replace(/["\\]/g, "") + '"]',
+    );
+  function flash(el, t, bad) {
+    const m = el && el.querySelector("[data-msg]");
     if (m) {
-      m.textContent = text;
+      m.textContent = t;
       m.className = "msg " + (bad ? "err" : "ok");
     }
   }
 
   async function save(id, extra) {
     const p = board.people[id],
-      el = document.querySelector('.card[data-id="' + CSS_ID(id) + '"]');
-    const patch = Object.assign(readForm(el, p), extra || {});
+      el = cardEl(id);
     flash(el, "Saving…");
-    const r = await post({ action: "gift_save", id: id, patch: patch }).catch(
-      () => ({ ok: false, error: "Network error, try again" }),
-    );
+    const r = await post({
+      action: "gift_save",
+      id: id,
+      patch: Object.assign(readForm(el, p), extra || {}),
+    }).catch(() => ({ ok: false, error: "Network error, try again" }));
     if (!r.ok) {
       flash(
         el,
@@ -670,13 +662,9 @@ const Gifting = (() => {
     }
     board.people[id] = r.person;
     draw();
-    flash(
-      document.querySelector('.card[data-id="' + CSS_ID(id) + '"]'),
-      "Saved",
-    );
+    flash(cardEl(id), "Saved");
     return true;
   }
-
   async function submit(ids) {
     const r = await post({ action: "gift_submit", ids: ids }).catch(() => ({
       ok: false,
@@ -695,7 +683,6 @@ const Gifting = (() => {
           .join("\n"),
       );
   }
-
   async function reload() {
     const r = await fetch(
       API + "?s=" + encodeURIComponent(session) + "&p=gifting",
@@ -708,29 +695,33 @@ const Gifting = (() => {
     }
   }
 
-  const CSS_ID = (id) => String(id).replace(/["\\]/g, "");
-
   function onClick(e) {
     const t = e.target;
     if (t.closest("a")) return;
-    const cardEl = t.closest(".card"),
-      id = cardEl && cardEl.dataset.id,
+    const el = t.closest(".card"),
+      id = el && el.dataset.id,
       p = id && board.people[id];
-    const tabB = t.closest("[data-tab]");
-    if (tabB) {
-      tab = tabB.dataset.tab;
-      setUrl();
+    const d = (k) => {
+      const x = t.closest("[data-" + k + "]");
+      return x && x.dataset[k];
+    };
+    if (d("tab")) {
+      tab = d("tab");
+      day = null;
       draw();
       return;
     }
-    const fB = t.closest("[data-filter]");
-    if (fB) {
-      filter = fB.dataset.filter;
+    if (d("day")) {
+      day = d("day");
       draw();
       return;
     }
-    const act = (t.closest("[data-act]") || {}).dataset;
-    const a = act && act.act;
+    if (d("filter")) {
+      filter = d("filter");
+      draw();
+      return;
+    }
+    const a = d("act");
     if (a === "showadd") {
       document.getElementById("g-add").classList.toggle("on");
       return;
@@ -742,26 +733,28 @@ const Gifting = (() => {
         action: "gift_add",
         url: document.getElementById("g-addurl").value,
         occasion: document.getElementById("g-addocc").value,
+        tab: tab,
       }).then((r) => {
         if (!r.ok) {
           m.textContent = r.error;
           m.className = "msg err";
           return;
         }
-        board.people[r.person.id] = Object.assign(r.person, { tab: tab });
+        board.people[r.person.id] = r.person;
+        day = r.person.date;
+        filter = "todo";
         draw();
-        alert(
-          "Added. The agent fills in the details and gift ideas within 10 minutes.",
-        );
+        m.textContent =
+          "Added. The agent writes the letter and picks gifts within 10 minutes.";
+        m.className = "msg ok";
       });
       return;
     }
     if (a === "submitall") {
-      const ids = people()
+      const ids = items()
         .filter((x) => x.status === "draft" && x.choice && x.choice !== "skip")
         .map((x) => x.id);
-      if (confirm("Submit " + ids.length + " saved drafts for ordering?"))
-        submit(ids);
+      if (confirm("Submit " + ids.length + " saved drafts?")) submit(ids);
       return;
     }
     if (!p) return;
@@ -770,90 +763,65 @@ const Gifting = (() => {
       draw();
       return;
     }
-    const ch = t.closest("[data-choice]");
-    if (ch) {
-      Object.assign(p, readForm(cardEl, p));
-      p.choice = ch.dataset.choice;
-      if (p.choice === "letter" && !(p.letter && p.letter.template_id)) {
-        const tid = p.suggested_template || (templates()[0] || {}).id,
-          tp = template(tid);
-        p.letter = Object.assign({}, p.letter, {
-          template_id: tid,
-          message: (p.letter && p.letter.message) || fill(tp && tp.message, p),
-        });
-      }
+    if (d("choice")) {
+      Object.assign(p, readForm(el, p));
+      p.choice = d("choice");
       draw();
       return;
     }
-    const g = t.closest("[data-gift]");
-    if (g) {
-      Object.assign(p, readForm(cardEl, p));
-      p.gift = options(p).find((o) => key(o) === g.dataset.gift) || null;
-      if (p.gift) p.gift = Object.assign({}, p.gift, { mine: undefined });
-      draw();
-      return;
-    }
-    if (a === "suggest-note") {
-      cardEl.querySelector('[data-f="note"]').value = suggestNote(p);
-      return;
-    }
-    if (a === "suggest-msg") {
-      Object.assign(p, readForm(cardEl, p));
-      cardEl.querySelector('[data-f="lmsg"]').value = suggestLetter(p);
-      return;
-    }
-    if (a === "usedesign") {
-      const u = cardEl.querySelector('[data-f="ldesign"]').value.trim();
-      if (!/^https?:\/\//i.test(u)) {
-        flash(cardEl, "Paste a full link (https://…)", true);
-        return;
-      }
-      Object.assign(p, readForm(cardEl, p));
-      p.letter = Object.assign({}, p.letter, { design_url: u });
-      draw();
-      return;
-    }
-    const tp = t.closest("[data-tpl]");
-    if (tp && tp.dataset.tpl === "pasted") return;
-    if (tp) {
-      const before = readForm(cardEl, p),
-        old = template((p.letter || {}).template_id),
-        nt = template(tp.dataset.tpl);
-      Object.assign(p, before);
-      const keepMsg =
-        before.letter &&
-        before.letter.message &&
-        before.letter.message !== fill(old && old.message, p);
+    if (d("design")) {
+      Object.assign(p, readForm(el, p));
       p.letter = Object.assign({}, p.letter, {
-        design_url: "",
-        template_id: nt.id,
-        message: keepMsg ? before.letter.message : fill(nt.message, p),
+        design: d("design"),
+        front_image_url: "",
       });
       draw();
       return;
     }
-    if (a === "addlink") {
-      const u = cardEl.querySelector('[data-f="pu"]').value.trim();
-      if (!/^https?:\/\//i.test(u)) {
-        flash(cardEl, "Paste a full link (https://…)", true);
+    if (d("gift")) {
+      Object.assign(p, readForm(el, p));
+      p.gift = (p.gifts || []).find((o) => gkey(o) === d("gift")) || p.gift;
+      draw();
+      return;
+    }
+    if (a === "all") {
+      open[id + ":all"] = !open[id + ":all"];
+      draw();
+      return;
+    }
+    if (a === "ask") {
+      const q = el.querySelector('[data-f="ask"]').value.trim();
+      if (!q) {
+        flash(el, "Say what you want", true);
         return;
       }
-      const price =
-        Math.round(
-          parseFloat(
-            String(cardEl.querySelector('[data-f="pp"]').value).replace(
-              /[$,]/g,
-              "",
-            ),
-          ) * 100,
-        ) || 0;
-      const opt = {
-        source: "link",
-        url: u,
-        name: cardEl.querySelector('[data-f="pn"]').value.trim(),
-        price_cents: price,
-      };
-      save(id, { add_option: opt, gift: opt });
+      const kind = d("kind");
+      save(id).then(
+        (ok) =>
+          ok &&
+          post({ action: "gift_ask", id: id, ask: q, kind: kind }).then((r) => {
+            if (r.ok) {
+              board.people[id] = r.person;
+              draw();
+            } else flash(cardEl(id), r.error, true);
+          }),
+      );
+      return;
+    }
+    if (a === "link") {
+      const u = el.querySelector('[data-f="link"]').value.trim();
+      if (!/^https?:\/\//i.test(u)) {
+        flash(el, "Paste a full link (https://…)", true);
+        return;
+      }
+      if (d("kind") === "gift") {
+        const opt = { source: "link", url: u };
+        save(id, { add_option: opt, gift: opt });
+      } else {
+        Object.assign(p, readForm(el, p));
+        p.letter = Object.assign({}, p.letter, { front_image_url: u });
+        save(id);
+      }
       return;
     }
     if (a === "save") {
@@ -864,20 +832,21 @@ const Gifting = (() => {
       save(id).then((ok) => ok && submit([id]));
       return;
     }
-    if (a === "cancel") {
+    if (a === "cancel")
       post({ action: "gift_cancel", id: id }).then((r) => {
         if (r.ok) {
           board.people[id] = r.person;
           draw();
         } else alert(r.error);
       });
-    }
   }
 
   function setUrl() {
     const u = new URL(location.href);
     u.searchParams.set("p", "gifting");
     u.searchParams.set("tab", tab);
+    if (day && day !== "all") u.searchParams.set("d", day);
+    else u.searchParams.delete("d");
     history.replaceState(null, "", u.pathname + u.search);
   }
 
@@ -885,39 +854,21 @@ const Gifting = (() => {
     API = api;
     session = s;
     board = r.board || { people: {} };
-    me = r.email;
     approver = !!r.approver;
     tab = qs.get("tab") === "customer" ? "customer" : "prospect";
-    filter = "todo";
+    day = qs.get("d");
     if (qs.get("id")) {
       open[qs.get("id")] = true;
       filter = "all";
     }
-    document.title = "Gifting · The Morning Craft";
+    document.title = "Letters and gifts · The Morning Craft";
     document.head.insertAdjacentHTML("beforeend", "<style>" + CSS + "</style>");
     document.body.innerHTML =
       barHtml +
-      '<div class="g"><h1>🎁 Gifting</h1><p class="sub">Pick a gift or a letter for each person, save, then submit. ' +
-      'An agent orders it and logs it in Lightfield. Anyone can submit up to $50; above that, Amit or Tal.</p><div id="g-root"></div></div><div class="sticky" id="g-sticky"></div>';
+      '<div class="g"><h1>🎁 Letters and gifts</h1><p class="sub">Every day the agent finds who should get something, picks the card or gift and writes the text. ' +
+      'Check it, edit anything, submit. It is sent and logged in Lightfield. Anyone can submit up to $50; above that, Amit or Tal.</p><div id="g-root"></div></div><div class="sticky" id="g-sticky"></div>';
     document.body.addEventListener("click", onClick);
-    document.body.addEventListener("input", (e) => {
-      if (e.target.id === "g-q") {
-        query = e.target.value;
-        const pos = e.target.selectionStart;
-        draw();
-        const q = document.getElementById("g-q");
-        q.focus();
-        q.setSelectionRange(pos, pos);
-      }
-    });
     draw();
-    if (qs.get("id")) {
-      const el = document.querySelector(
-        '.card[data-id="' + CSS_ID(qs.get("id")) + '"]',
-      );
-      if (el) el.scrollIntoView();
-    }
   }
-
   return { start };
 })();
