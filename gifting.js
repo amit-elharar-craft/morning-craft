@@ -9,6 +9,7 @@ const Gifting = (() => {
     day,
     filter = "todo",
     open = {};
+  let hl = "";
   const LIMIT = 5000;
   const GIFT_CARD =
     "https://assets.ongoody.com/cards/3q4fUIbc7O5UdEJKM9RXnnHbKHCDCFeq.png?format=png";
@@ -71,6 +72,22 @@ const Gifting = (() => {
     }
   };
   const gkey = (o) => (o ? (o.id ? "g:" + o.id : "u:" + o.url) : "");
+  const okey = (o) => {
+    let h = 5381;
+    for (const c of gkey(o)) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+    return h.toString(36);
+  };
+  const offerUrl = (p, o) =>
+    location.origin +
+    location.pathname +
+    "?p=gifting&tab=" +
+    (p.tab || "prospect") +
+    "&d=" +
+    p.date +
+    "&id=" +
+    encodeURIComponent(p.id) +
+    "&g=" +
+    okey(o);
 
   const CSS = `
   :root{--ink:#13235C;--cream:#fffaf2;--line:#e8e1d3;--soft:#f6f1e7;--muted:#6b6a75;--good:#1a7f37;--warn:#b26b00;--bad:#c62828;--accent:#ff7a45;--blue:#1d4ed8}
@@ -125,7 +142,7 @@ const Gifting = (() => {
   .gt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
   .gt img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gt .ni{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:36px;background:var(--soft)}
   .gt .tx{padding:10px 12px;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}.gt .tx b{font-size:14px;line-height:1.25}
-  .gt .cp{border:0;border-top:1px solid var(--line);background:var(--soft);color:var(--blue);font-size:12px;padding:7px;cursor:pointer;margin:6px -12px -10px}.gt .cp:hover{background:#eef1fb}
+  .gt .cps{display:flex;margin:6px -12px -10px;border-top:1px solid var(--line)}.gt .cp{flex:1;border:0;background:var(--soft);color:var(--blue);font-size:12px;padding:7px;cursor:pointer}.gt .cp+.cp{border-left:1px solid var(--line)}.gt.hl{box-shadow:0 0 0 4px #ffb38a}.gt .cp:hover{background:#eef1fb}
   .gcard{display:flex;gap:10px;align-items:stretch}.gcard img{width:74px;border-radius:8px;border:1px solid var(--line);align-self:flex-start}.gcard textarea{flex:1}
   .gt .wy{color:var(--ink);background:#fff7f2;border-radius:8px;padding:5px 8px;margin-top:4px}
   .gt .pr{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;font-weight:700}.gt .pr a{font-weight:500;color:var(--blue);text-decoration:none}
@@ -387,9 +404,11 @@ const Gifting = (() => {
               (o.source === "link" ? "Open ↗" : "Shop ↗") +
               "</a>"
             : "") +
-          '</div><button class="cp" data-copy="' +
+          '</div><div class="cps"><button class="cp" data-olink="' +
           esc(gkey(o)) +
-          '">Copy for Claude</button></div></div>',
+          '">🔗 Copy link</button><button class="cp" data-copy="' +
+          esc(gkey(o)) +
+          '">Ask Claude</button></div></div></div>',
       )
       .join("");
     return (
@@ -650,6 +669,16 @@ const Gifting = (() => {
         ' ready</span><button class="btn go" data-act="submitall">Submit all</button>'
       : "";
     setUrl();
+    if (hl) {
+      const x = document.querySelector(
+        '.gt[data-gift="' + hl.replace(/["\\]/g, "") + '"]',
+      );
+      if (x) {
+        x.classList.add("hl");
+        x.scrollIntoView({ block: "center" });
+      }
+      hl = "";
+    }
   }
 
   function readForm(el, p) {
@@ -817,6 +846,25 @@ const Gifting = (() => {
       draw();
       return;
     }
+    if (d("olink")) {
+      const o = (p.gifts || []).find((x) => gkey(x) === d("olink")) || {},
+        b = t.closest("[data-olink]"),
+        u = offerUrl(p, o);
+      (navigator.clipboard
+        ? navigator.clipboard.writeText(u)
+        : Promise.reject()
+      )
+        .then(() => {
+          b.textContent = "Link copied";
+        })
+        .catch(() => {
+          prompt("Link to this gift:", u);
+        });
+      setTimeout(() => {
+        b.textContent = "🔗 Copy link";
+      }, 2500);
+      return;
+    }
     if (d("copy")) {
       const o = (p.gifts || []).find((x) => gkey(x) === d("copy")) || {},
         sg = p.signal || {};
@@ -844,6 +892,8 @@ const Gifting = (() => {
         (o.link || o.url || "") +
         ". Why: " +
         (o.why || "") +
+        "\nPage: " +
+        offerUrl(p, o) +
         "\n\n" +
         "Find 5 similar gifts that fit this person: easy to buy online, a nice extra they wouldn't buy themselves, under $50 with shipping, no gift cards or work gear. For each: name, price, link, and one line on why it fits them.";
       const b = t.closest("[data-copy]");
@@ -943,6 +993,18 @@ const Gifting = (() => {
     day = qs.get("d");
     if (qs.get("id")) {
       open[qs.get("id")] = true;
+      const pp = board.people[qs.get("id")],
+        o =
+          pp &&
+          qs.get("g") &&
+          (pp.gifts || []).find((x) => okey(x) === qs.get("g"));
+      if (o) {
+        pp.choice = "gift";
+        pp.gift = o;
+        hl = gkey(o);
+        if (pp.date) day = pp.date;
+        if (pp.tab) tab = pp.tab;
+      }
       filter = "all";
     }
     document.title = "Letters and gifts · The Morning Craft";
