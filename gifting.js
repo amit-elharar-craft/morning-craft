@@ -10,6 +10,8 @@ const Gifting = (() => {
     filter = "todo",
     open = {};
   const LIMIT = 5000;
+  const GIFT_CARD =
+    "https://assets.ongoody.com/cards/3q4fUIbc7O5UdEJKM9RXnnHbKHCDCFeq.png?format=png";
   const TODO = ["new", "draft", "asked", "pending", "failed", "needs_info"];
   const qs = new URLSearchParams(location.search);
 
@@ -123,6 +125,8 @@ const Gifting = (() => {
   .gt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
   .gt img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gt .ni{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:36px;background:var(--soft)}
   .gt .tx{padding:10px 12px;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}.gt .tx b{font-size:14px;line-height:1.25}
+  .gt .cp{border:0;border-top:1px solid var(--line);background:var(--soft);color:var(--blue);font-size:12px;padding:7px;cursor:pointer;margin:6px -12px -10px}.gt .cp:hover{background:#eef1fb}
+  .gcard{display:flex;gap:10px;align-items:stretch}.gcard img{width:74px;border-radius:8px;border:1px solid var(--line);align-self:flex-start}.gcard textarea{flex:1}
   .gt .wy{color:var(--ink);background:#fff7f2;border-radius:8px;padding:5px 8px;margin-top:4px}
   .gt .pr{display:flex;justify-content:space-between;align-items:center;margin-top:auto;padding-top:6px;font-weight:700}.gt .pr a{font-weight:500;color:var(--blue);text-decoration:none}
   .over{position:absolute;top:8px;right:8px;background:#fff;color:var(--warn);font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;border:1px solid var(--line)}
@@ -302,7 +306,21 @@ const Gifting = (() => {
       '<div class="lbl">Card</div><div class="alts">' +
       ids.map((id) => tile(id, id === String(p.design))).join("") +
       "</div>" +
-      (others.length
+      '<div class="lbl">Change card type</div><select class="f" data-ctype="1">' +
+      (board.templates || [])
+        .map(
+          (x) =>
+            '<option value="' +
+            esc(String(x.id)) +
+            '"' +
+            (String(x.id) === cur && !L.front_image_url ? " selected" : "") +
+            ">" +
+            esc(x.name) +
+            "</option>",
+        )
+        .join("") +
+      "</select>" +
+      (others.length && false
         ? '<button class="linkb" data-act="all">' +
           (open[p.id + ":all"]
             ? "Hide other templates"
@@ -369,7 +387,9 @@ const Gifting = (() => {
               (o.source === "link" ? "Open ↗" : "Shop ↗") +
               "</a>"
             : "") +
-          "</div></div></div>",
+          '</div><button class="cp" data-copy="' +
+          esc(gkey(o)) +
+          '">Copy for Claude</button></div></div>',
       )
       .join("");
     return (
@@ -379,9 +399,11 @@ const Gifting = (() => {
       '<div class="lay" style="grid-template-columns:1fr 1fr;margin-top:4px"><div><div class="lbl">Gift note <em>written for ' +
       esc(first(p)) +
       ", edit freely</em></div>" +
-      '<textarea class="f" data-f="note">' +
+      '<div class="gcard"><img src="' +
+      GIFT_CARD +
+      '" alt="Gift card"><textarea class="f" data-f="note">' +
       esc(p.note || "") +
-      "</textarea></div>" +
+      '</textarea></div><div class="hist">Every gift arrives with this card and your note.</div></div>' +
       '<div><div class="lbl">Their email (Goody sends the gift link here)</div><input class="f" data-f="email" value="' +
       esc(p.email || "") +
       '"><div class="hist">They add their own shipping address.</div></div></div>' +
@@ -499,7 +521,9 @@ const Gifting = (() => {
     const days = {};
     all.forEach((p) => (days[p.date] = days[p.date] || []).push(p));
     // always show the last 7 days (New York time), plus any older day that has people
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    const today = new Date().toLocaleDateString("en-CA", {
+      timeZone: "America/New_York",
+    });
     for (let i = 0; i < 7; i++) {
       const d = new Date(today + "T12:00:00Z");
       d.setUTCDate(d.getUTCDate() - i);
@@ -507,7 +531,8 @@ const Gifting = (() => {
       days[k] = days[k] || [];
     }
     const dates = Object.keys(days).sort().reverse();
-    if (!day || (day !== "all" && !(day in days))) day = dates.find((d) => days[d].length) || today;
+    if (!day || (day !== "all" && !(day in days)))
+      day = dates.find((d) => days[d].length) || today;
     const st = (p) => p.status || "new";
     const list = all
       .filter((p) => day === "all" || p.date === day)
@@ -598,7 +623,11 @@ const Gifting = (() => {
       '<button class="btn" data-act="add">Add</button><span class="msg" id="g-addmsg"></span></div>' +
       (list.map(card).join("") ||
         '<div class="empty">' +
-          (day === "all" ? "Nothing to review." : "No one for " + fmtDay(day) + " yet. The agent fills each day with the newsletter, overnight.") +
+          (day === "all"
+            ? "Nothing to review."
+            : "No one for " +
+              fmtDay(day) +
+              " yet. The agent fills each day with the newsletter, overnight.") +
           "</div>");
     const ready = items().filter(
       (p) =>
@@ -788,6 +817,51 @@ const Gifting = (() => {
       draw();
       return;
     }
+    if (d("copy")) {
+      const o = (p.gifts || []).find((x) => gkey(x) === d("copy")) || {},
+        sg = p.signal || {};
+      const txt =
+        "I'm picking a gift for " +
+        p.name +
+        ", " +
+        (p.title || "") +
+        " at " +
+        (p.company || "") +
+        ".\n" +
+        "Why now: " +
+        (sg.line || "") +
+        (sg.source_url ? " (" + sg.source_url + ")" : "") +
+        "\n" +
+        "About them: " +
+        (p.about || "") +
+        "\n" +
+        "Current idea: " +
+        (o.name || "") +
+        (o.brand ? " by " + o.brand : "") +
+        ", " +
+        (money(o.price_cents) || "") +
+        ", " +
+        (o.link || o.url || "") +
+        ". Why: " +
+        (o.why || "") +
+        "\n\n" +
+        "Find 5 similar gifts that fit this person: easy to buy online, a nice extra they wouldn't buy themselves, under $50 with shipping, no gift cards or work gear. For each: name, price, link, and one line on why it fits them.";
+      const b = t.closest("[data-copy]");
+      (navigator.clipboard
+        ? navigator.clipboard.writeText(txt)
+        : Promise.reject()
+      )
+        .then(() => {
+          b.textContent = "Copied. Paste into Claude";
+        })
+        .catch(() => {
+          prompt("Copy this into Claude:", txt);
+        });
+      setTimeout(() => {
+        b.textContent = "Copy for Claude";
+      }, 2500);
+      return;
+    }
     if (d("gift")) {
       Object.assign(p, readForm(el, p));
       p.gift = (p.gifts || []).find((o) => gkey(o) === d("gift")) || p.gift;
@@ -878,6 +952,17 @@ const Gifting = (() => {
       '<div class="g"><h1>🎁 Letters and gifts</h1><p class="sub">Every day the agent finds who should get something, picks the card or gift and writes the text. ' +
       'Check it, edit anything, submit. It is sent and logged in Lightfield. Anyone can submit up to $50; above that, Amit or Tal.</p><div id="g-root"></div></div><div class="sticky" id="g-sticky"></div>';
     document.body.addEventListener("click", onClick);
+    document.body.addEventListener("change", (e) => {
+      const el = e.target.closest(".card"),
+        p = el && board.people[el.dataset.id];
+      if (!p || !e.target.dataset.ctype) return;
+      Object.assign(p, readForm(el, p));
+      p.letter = Object.assign({}, p.letter, {
+        design: e.target.value,
+        front_image_url: "",
+      });
+      draw();
+    });
     draw();
   }
   return { start };
