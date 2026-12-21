@@ -13,6 +13,7 @@ const Gifting = (() => {
   const LIMIT = 5000;
   const GIFT_CARD =
     "https://assets.ongoody.com/cards/3q4fUIbc7O5UdEJKM9RXnnHbKHCDCFeq.png?format=png";
+  const SENT = ["submitted", "ordering", "sent", "needs_buy", "failed"];
   const TODO = ["new", "draft", "asked", "pending", "failed", "needs_info"];
   const qs = new URLSearchParams(location.search);
 
@@ -142,6 +143,7 @@ const Gifting = (() => {
   .gt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
   .gt img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gt .ni{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:36px;background:var(--soft)}
   .gt .tx{padding:10px 12px;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}.gt .tx b{font-size:14px;line-height:1.25}
+  .hsum{margin:14px 0;font-size:15px}.htab{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:14px}.htab table{border-collapse:collapse;width:100%;font-size:14px}.htab th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:10px 12px;border-bottom:1px solid var(--line)}.htab td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}.htab tr:last-child td{border-bottom:0}.htab a{color:var(--ink);text-decoration:none}
   .share{flex:none;border:1.5px solid var(--accent);color:#c2410c;background:#fff4ec;border-radius:999px;padding:7px 14px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap}.share:hover{background:#ffe6d5}.share.ok{border-color:var(--good);color:var(--good);background:#eefaf1}
   .gt .cps{display:flex;margin:6px -12px -10px;border-top:1px solid var(--line)}.gt .cp{flex:1;border:0;background:var(--soft);color:var(--blue);font-size:12px;padding:7px;cursor:pointer}.gt .cp+.cp{border-left:1px solid var(--line)}.gt.hl{box-shadow:0 0 0 4px #ffb38a}.gt .cp:hover{background:#eef1fb}
   .gcard{display:flex;gap:10px;align-items:stretch}.gcard img{width:74px;border-radius:8px;border:1px solid var(--line);align-self:flex-start}.gcard textarea{flex:1}
@@ -587,11 +589,13 @@ const Gifting = (() => {
         (p) =>
           (p.tab || "prospect") === t && TODO.indexOf(p.status || "new") >= 0,
       ).length;
-    document.getElementById("g-root").innerHTML =
+    const sends = items().filter((p) => SENT.indexOf(p.status) >= 0);
+    const tabsHtml =
       '<div class="tabs">' +
       [
         ["prospect", "Prospects", "GTM"],
         ["customer", "Customers", "Customer success"],
+        ["history", "History", "Everything sent"],
       ]
         .map(
           (t) =>
@@ -604,11 +608,22 @@ const Gifting = (() => {
             "<small>" +
             t[2] +
             " · " +
-            tabCount(t[0]) +
-            " to review</small></button>",
+            (t[0] === "history"
+              ? sends.length + " sent"
+              : tabCount(t[0]) + " to review") +
+            "</small></button>",
         )
         .join("") +
-      "</div>" +
+      "</div>";
+    if (tab === "history") {
+      document.getElementById("g-root").innerHTML =
+        tabsHtml + historyView(sends);
+      document.getElementById("g-sticky").className = "sticky";
+      setUrl();
+      return;
+    }
+    document.getElementById("g-root").innerHTML =
+      tabsHtml +
       '<div class="days">' +
       dates
         .map(
@@ -692,6 +707,85 @@ const Gifting = (() => {
       }
       hl = "";
     }
+  }
+
+  function historyView(list) {
+    const when = (p) => p.sent_at || p.submitted_at || p.date || "";
+    list = list
+      .slice()
+      .sort((a, b) => String(when(b)).localeCompare(String(when(a))));
+    const cost = (p) =>
+      p.cost_cents ||
+      (p.choice === "gift" && p.gift ? p.gift.price_cents : 0) ||
+      0;
+    const total = list.reduce((n, p) => n + cost(p), 0);
+    const nL = list.filter((p) => p.choice === "letter").length;
+    const what = (p) => {
+      if (p.choice === "gift")
+        return "🎁 " + esc((p.gift || {}).name || "Gift");
+      const t = tpl((p.letter || {}).design);
+      return "✉️ " + esc(t ? t.name : "Letter");
+    };
+    const rows = list
+      .map(
+        (p) =>
+          "<tr><td>" +
+          esc(fmtDay(String(when(p)).slice(0, 10))) +
+          "</td>" +
+          '<td><a href="?p=gifting&tab=' +
+          (p.tab || "prospect") +
+          "&d=" +
+          p.date +
+          "&id=" +
+          encodeURIComponent(p.id) +
+          '"><b>' +
+          esc(p.name) +
+          '</b></a><br><span class="hint">' +
+          esc(p.title || "") +
+          (p.company ? " · " + esc(p.company) : "") +
+          "</span></td>" +
+          "<td>" +
+          (p.tab === "customer" ? "Customer" : "Prospect") +
+          "</td>" +
+          "<td>" +
+          what(p) +
+          '<br><span class="hint">' +
+          esc((p.signal || {}).type || "") +
+          "</span></td>" +
+          "<td>" +
+          (money(cost(p)) || "") +
+          "</td>" +
+          "<td>" +
+          esc(String(p.submitted_by || "").split("@")[0]) +
+          "</td>" +
+          "<td>" +
+          statusPill(p) +
+          (p.order_id
+            ? '<br><span class="hint">Order ' + esc(p.order_id) + "</span>"
+            : "") +
+          "</td>" +
+          '<td><button class="share" data-share="1" data-sid="' +
+          esc(p.id) +
+          '">🔗 Copy link</button></td></tr>',
+      )
+      .join("");
+    return (
+      '<div class="hsum"><b>' +
+      list.length +
+      "</b> sent or on the way · <b>" +
+      nL +
+      "</b> letters · <b>" +
+      (list.length - nL) +
+      "</b> gifts · <b>" +
+      (money(total) || "$0") +
+      "</b> spent" +
+      '<span class="hint"> · Each send is also a note on the contact in Lightfield.</span></div>' +
+      (rows
+        ? '<div class="htab"><table><tr><th>Sent</th><th>Person</th><th>Team</th><th>What</th><th>Cost</th><th>By</th><th>Status</th><th></th></tr>' +
+          rows +
+          "</table></div>"
+        : '<div class="hint" style="padding:20px 0">Nothing sent yet.</div>')
+    );
   }
 
   function readForm(el, p) {
@@ -780,7 +874,8 @@ const Gifting = (() => {
     const t = e.target;
     if (t.closest("a")) return;
     const el = t.closest(".card"),
-      id = el && el.dataset.id,
+      sidEl = t.closest("[data-sid]"),
+      id = (el && el.dataset.id) || (sidEl && sidEl.dataset.sid),
       p = id && board.people[id];
     const d = (k) => {
       const x = t.closest("[data-" + k + "]");
@@ -1020,7 +1115,10 @@ const Gifting = (() => {
     session = s;
     board = r.board || { people: {} };
     approver = !!r.approver;
-    tab = qs.get("tab") === "customer" ? "customer" : "prospect";
+    tab =
+      ["customer", "history"].indexOf(qs.get("tab")) >= 0
+        ? qs.get("tab")
+        : "prospect";
     day = qs.get("d");
     if (qs.get("id")) {
       open[qs.get("id")] = true;
