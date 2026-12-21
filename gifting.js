@@ -13,7 +13,14 @@ const Gifting = (() => {
   const LIMIT = 5000;
   const GIFT_CARD =
     "https://assets.ongoody.com/cards/3q4fUIbc7O5UdEJKM9RXnnHbKHCDCFeq.png?format=png";
-  const SENT = ["submitted", "ordering", "sent", "needs_buy", "failed"];
+  const SENT = [
+    "submitted",
+    "needs_approval",
+    "ordering",
+    "sent",
+    "needs_buy",
+    "failed",
+  ];
   const TODO = ["new", "draft", "asked", "pending", "failed", "needs_info"];
   const qs = new URLSearchParams(location.search);
 
@@ -122,7 +129,7 @@ const Gifting = (() => {
   .pick{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);max-width:230px}
   .pick img,.pick .mini{width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex:none}.pick img.cardthumb{width:66px;object-fit:contain;background:#13235C}
   .st{flex:none;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--soft)}
-  .st.sent{background:#e3fbef;color:var(--good)}.st.submitted,.st.ordering{background:#e8eefc;color:var(--blue)}.st.failed,.st.needs_buy,.st.needs_info{background:#ffe9e6;color:var(--bad)}.st.draft{background:#fff6d6;color:var(--warn)}.st.asked{background:#f1e8ff;color:#6b21a8}
+  .st.sent{background:#e3fbef;color:var(--good)}.st.submitted,.st.ordering{background:#e8eefc;color:var(--blue)}.st.failed,.st.needs_buy,.st.needs_info{background:#ffe9e6;color:var(--bad)}.st.draft,.st.needs_approval{background:#fff6d6;color:var(--warn)}.st.asked{background:#f1e8ff;color:#6b21a8}
   .body{border-top:1px solid var(--line);padding:16px;background:#fffdf9}
   .why{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}.why a{color:var(--blue)}
   .seg{display:inline-flex;background:var(--soft);border-radius:12px;padding:4px;margin-bottom:14px}
@@ -191,6 +198,7 @@ const Gifting = (() => {
         failed: "Needs a fix",
         needs_buy: "Buy by hand",
         needs_info: "Needs info",
+        needs_approval: "Waiting for approval",
       }[s] || s;
     return '<span class="st ' + esc(s) + '">' + label + "</span>";
   }
@@ -402,7 +410,7 @@ const Gifting = (() => {
               ? '<span class="rec">Recommended</span>'
               : "") +
           ((o.price_cents || 0) > LIMIT
-            ? '<span class="over">Amit or Tal</span>'
+            ? '<span class="over">Tal approves</span>'
             : "") +
           (url(o.image)
             ? '<img src="' + url(o.image) + '" alt="" loading="lazy">'
@@ -455,11 +463,13 @@ const Gifting = (() => {
         '<div class="card" data-id="' + esc(p.id) + '">' + header(p) + "</div>"
       );
     const locked =
-      ["submitted", "ordering", "sent", "needs_buy"].indexOf(p.status) >= 0;
+      ["submitted", "needs_approval", "ordering", "sent", "needs_buy"].indexOf(
+        p.status,
+      ) >= 0;
     const c = p.choice || "",
       sig = p.signal || {};
-    const over =
-      c === "gift" && p.gift && (p.gift.price_cents || 0) > LIMIT && !approver;
+    const over = c === "gift" && p.gift && (p.gift.price_cents || 0) > LIMIT,
+      cust = c === "gift" && p.tab === "customer";
     const seg = [
       ["letter", "✉️ Letter"],
       ["gift", "🎁 Gift"],
@@ -508,7 +518,7 @@ const Gifting = (() => {
       "</div>" +
       (locked
         ? '<div class="foot">' +
-          (p.status === "submitted"
+          (p.status === "submitted" || p.status === "needs_approval"
             ? '<button class="btn ghost" data-act="cancel">Cancel submit</button>'
             : "") +
           '<span class="hint">' +
@@ -518,21 +528,28 @@ const Gifting = (() => {
                   ago(p.sent_at) +
                   (p.order_id ? " · order " + p.order_id : "") +
                   " · logged in Lightfield"
-              : p.status === "needs_buy"
-                ? "Not orderable automatically. Buy it from the link and add a Lightfield note."
-                : "Submitted by " +
-                  who(p.submitted_by) +
-                  " " +
-                  ago(p.submitted_at) +
-                  ". Sent within 10 minutes.",
+              : p.status === "needs_approval"
+                ? "Waiting for " +
+                  (p.needs && p.needs.price ? "Tal" : "Alanna or Tal") +
+                  " to approve in #gifts. Sent once they say yes."
+                : p.status === "needs_buy"
+                  ? "Not orderable automatically. Buy it from the link and add a Lightfield note."
+                  : "Submitted by " +
+                    who(p.submitted_by) +
+                    " " +
+                    ago(p.submitted_at) +
+                    ". Sent within 10 minutes.",
           ) +
           "</span></div>"
         : '<div class="foot"><button class="btn ghost" data-act="save">Save</button><button class="btn go" data-act="submit"' +
-          (over || c === "skip" || !c ? " disabled" : "") +
+          (c === "skip" || !c ? " disabled" : "") +
           ">Submit</button>" +
           '<span class="hint">' +
-          (over
-            ? "Over $50: Amit or Tal submits this one."
+          (over || cust
+            ? (over ? "Over $50" : "A gift for a customer") +
+              ": after you submit, " +
+              (over ? "Tal" : "Alanna or Tal") +
+              " approves it in #gifts."
             : p.edited_by
               ? "Saved by " + who(p.edited_by) + " " + ago(p.edited_at)
               : "Anyone can submit up to $50.") +
@@ -576,7 +593,7 @@ const Gifting = (() => {
           (filter === "todo"
             ? TODO.indexOf(st(p)) >= 0
             : filter === "submitted"
-              ? ["submitted", "ordering"].indexOf(st(p)) >= 0
+              ? ["submitted", "needs_approval", "ordering"].indexOf(st(p)) >= 0
               : st(p) === filter),
       )
       .sort(
@@ -677,15 +694,7 @@ const Gifting = (() => {
               " yet. The agent fills each day with the newsletter, overnight.") +
           "</div>");
     const ready = items().filter(
-      (p) =>
-        p.status === "draft" &&
-        p.choice &&
-        p.choice !== "skip" &&
-        !(
-          p.choice === "gift" &&
-          (p.gift || {}).price_cents > LIMIT &&
-          !approver
-        ),
+      (p) => p.status === "draft" && p.choice && p.choice !== "skip" && true,
     );
     const s = document.getElementById("g-sticky");
     s.className = "sticky" + (ready.length ? " on" : "");
@@ -1141,7 +1150,7 @@ const Gifting = (() => {
     document.body.innerHTML =
       barHtml +
       '<div class="g"><h1>🎁 Letters and gifts</h1><p class="sub">Every day the agent finds who should get something, picks the card or gift and writes the text. ' +
-      'Check it, edit anything, submit. It is sent and logged in Lightfield. Anyone can submit up to $50; above that, Amit or Tal.</p><div id="g-root"></div></div><div class="sticky" id="g-sticky"></div>';
+      'Check it, edit anything, submit. It is sent and logged in Lightfield. Anyone can submit. Gifts over $50 need Tal to approve, and gifts for customers need Alanna or Tal, in #gifts.</p><div id="g-root"></div></div><div class="sticky" id="g-sticky"></div>';
     document.body.addEventListener("click", onClick);
     document.body.addEventListener("change", (e) => {
       const el = e.target.closest(".card"),
