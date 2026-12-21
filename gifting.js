@@ -774,9 +774,9 @@ const Gifting = (() => {
       list.length +
       "</b> sent or on the way · <b>" +
       nL +
-      "</b> letters · <b>" +
+      (nL === 1 ? "</b> letter · <b>" : "</b> letters · <b>") +
       (list.length - nL) +
-      "</b> gifts · <b>" +
+      (list.length - nL === 1 ? "</b> gift · <b>" : "</b> gifts · <b>") +
       (money(total) || "$0") +
       "</b> spent" +
       '<span class="hint"> · Each send is also a note on the contact in Lightfield.</span></div>' +
