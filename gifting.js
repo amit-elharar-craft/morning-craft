@@ -130,6 +130,8 @@ const Gifting = (() => {
   .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.two{grid-template-columns:1fr}.pick{display:none}.row{gap:10px}}
   .foot{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}.foot .hint{font-size:13px;color:var(--muted)}
   .msg{font-size:13px;margin-left:auto}.msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
+  .sugg{font-weight:500;text-transform:none;letter-spacing:0;color:var(--accent);margin-left:6px}
+  .link{border:0;background:none;color:#1d4ed8;font:13px inherit;padding:4px 0;cursor:pointer}
   .hist{font-size:12px;color:var(--muted);margin-top:12px}
   .empty{text-align:center;color:var(--muted);padding:40px 0}
   .sticky{position:fixed;left:0;right:0;bottom:0;background:rgba(19,35,92,.97);color:#fff;padding:12px 16px;display:none;justify-content:center;gap:14px;align-items:center;z-index:5}
@@ -190,6 +192,34 @@ const Gifting = (() => {
       .replace(/%COMPANY%/g, p.company || "your");
   }
 
+  const LINES = [
+    [/promot/, "Congrats on the promotion, {first}! Well deserved."],
+    [/new role|new job|hire/, "Congrats on the new role at {company}, {first}! Wishing you a great start."],
+    [/location/, "Congrats on the new location, {first}! Exciting times for the {company} team."],
+    [/award|rank|recogn/, "Congrats on the recognition, {first}! Well earned by you and the {company} team."],
+    [/deal|acqui|big news/, "Congrats on the big news at {company}, {first}! Exciting times ahead."],
+    [/holiday/, "Happy holidays, {first}! Wishing you and the {company} team a great year ahead."],
+    [/welcome/, "Welcome to Craft, {first}! We're excited to work with the {company} team."],
+    [/meeting/, "Thanks for taking the time to meet with us, {first}. It was great to learn about {company}."],
+  ];
+  function suggestNote(p) {
+    const o = String(p.occasion || "").toLowerCase();
+    const hit = LINES.find((l) => l[0].test(o));
+    const line = hit
+      ? hit[1]
+      : p.tab === "customer"
+        ? "Thank you for being such a great partner this year, {first}. We love working with the {company} team."
+        : "A small thank you from all of us at Craft, {first}.";
+    return line
+      .replace(/\{first\}/g, String(p.name || "").split(" ")[0] || "there")
+      .replace(/\{company\}/g, p.company || "your");
+  }
+  function suggestLetter(p) {
+    const t = template((p.letter || {}).template_id);
+    if (t && t.message) return fill(t.message, p);
+    return "Hi " + (String(p.name || "").split(" ")[0] || "there") + ",\n\n" + suggestNote(p) + "\n\nCheers,\nThe Craft team";
+  }
+
   function statusLine(p) {
     const s = p.status || "new";
     const label =
@@ -218,6 +248,8 @@ const Gifting = (() => {
         esc(p.gift.name || "Gift") +
         "</span>"
       );
+    if (p.choice === "letter" && p.letter && p.letter.design_url)
+      return "🔗 <span>Pasted design</span>";
     if (p.choice === "letter" && p.letter) {
       const t = template(p.letter.template_id);
       return (
@@ -347,9 +379,9 @@ const Gifting = (() => {
         ? ""
         : '<div class="paste"><input class="f u" placeholder="Or paste a link to any other gift" data-f="pu"><input class="f n" placeholder="Name (optional)" data-f="pn">' +
           '<input class="f pr" placeholder="$ price" data-f="pp" inputmode="decimal"><button class="btn ghost" data-act="addlink">Add</button></div>') +
-      '<div class="two"><div><div class="lbl">Gift note</div><textarea class="f" data-f="note" placeholder="Congrats on the new role! From the Craft team">' +
-      esc(p.note || "") +
-      "</textarea></div>" +
+      '<div class="two"><div><div class="lbl">Gift note <span class="sugg">suggested, edit it freely</span></div><textarea class="f" data-f="note">' +
+      esc(p.note || suggestNote(p)) +
+      '</textarea><button class="link" data-act="suggest-note">↺ Suggest again</button></div>' +
       '<div><div class="lbl">Their email (the gift link goes here)</div><input class="f" style="width:100%" data-f="email" value="' +
       esc(p.email || "") +
       '" placeholder="name@company.com">' +
@@ -359,11 +391,19 @@ const Gifting = (() => {
 
   function letterPanel(p) {
     const L = p.letter || {};
-    const tiles = templates()
+    const pasted = url(L.design_url)
+      ? '<div class="tile tpl on" data-tpl="pasted"><div class="noimg" style="aspect-ratio:7/5;font-size:28px">🔗</div>' +
+        '<span class="for">Pasted</span><div class="ti"><div class="tn">' +
+        esc(domain(L.design_url) || "Your design") +
+        '</div><div class="tp"><span></span><a href="' +
+        url(L.design_url) +
+        '" target="_blank" onclick="event.stopPropagation()">Open ↗</a></div></div></div>'
+      : "";
+    const tiles = pasted + templates()
       .map(
         (t) =>
           '<div class="tile tpl' +
-          (String(t.id) === String(L.template_id) ? " on" : "") +
+          (!L.design_url && String(t.id) === String(L.template_id) ? " on" : "") +
           '" data-tpl="' +
           esc(t.id) +
           '">' +
@@ -388,9 +428,11 @@ const Gifting = (() => {
       '<div class="lbl">Pick a letter (Craft\'s saved templates)</div><div class="grid">' +
       tiles +
       "</div>" +
-      '<div class="two"><div><div class="lbl">Message</div><textarea class="f" data-f="lmsg" style="min-height:120px">' +
-      esc(L.message || "") +
-      "</textarea></div>" +
+      '<div class="paste"><input class="f u" placeholder="Or paste a link to another design (thanks.io, Canva, an image)" data-f="ldesign">' +
+      '<button class="btn ghost" data-act="usedesign">Use it</button></div>' +
+      '<div class="two"><div><div class="lbl">Message <span class="sugg">suggested, edit it freely</span></div><textarea class="f" data-f="lmsg" style="min-height:120px">' +
+      esc(L.message || suggestLetter(p)) +
+      '</textarea><button class="link" data-act="suggest-msg">↺ Suggest again</button></div>' +
       '<div><div class="lbl">Mail to</div><textarea class="f" data-f="address" placeholder="Street, city, state ZIP">' +
       esc(p.address || "") +
       "</textarea>" +
@@ -750,7 +792,28 @@ const Gifting = (() => {
       draw();
       return;
     }
+    if (a === "suggest-note") {
+      cardEl.querySelector('[data-f="note"]').value = suggestNote(p);
+      return;
+    }
+    if (a === "suggest-msg") {
+      Object.assign(p, readForm(cardEl, p));
+      cardEl.querySelector('[data-f="lmsg"]').value = suggestLetter(p);
+      return;
+    }
+    if (a === "usedesign") {
+      const u = cardEl.querySelector('[data-f="ldesign"]').value.trim();
+      if (!/^https?:\/\//i.test(u)) {
+        flash(cardEl, "Paste a full link (https://…)", true);
+        return;
+      }
+      Object.assign(p, readForm(cardEl, p));
+      p.letter = Object.assign({}, p.letter, { design_url: u });
+      draw();
+      return;
+    }
     const tp = t.closest("[data-tpl]");
+    if (tp && tp.dataset.tpl === "pasted") return;
     if (tp) {
       const before = readForm(cardEl, p),
         old = template((p.letter || {}).template_id),
@@ -761,6 +824,7 @@ const Gifting = (() => {
         before.letter.message &&
         before.letter.message !== fill(old && old.message, p);
       p.letter = Object.assign({}, p.letter, {
+        design_url: "",
         template_id: nt.id,
         message: keepMsg ? before.letter.message : fill(nt.message, p),
       });
