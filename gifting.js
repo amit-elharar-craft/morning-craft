@@ -130,6 +130,7 @@ const Gifting = (() => {
   .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.two{grid-template-columns:1fr}.pick{display:none}.row{gap:10px}}
   .foot{display:flex;gap:10px;align-items:center;margin-top:16px;flex-wrap:wrap}.foot .hint{font-size:13px;color:var(--muted)}
   .msg{font-size:13px;margin-left:auto}.msg.err{color:var(--bad)}.msg.ok{color:var(--good)}
+  button,input,textarea,select{font-family:inherit}
   .sugg{font-weight:500;text-transform:none;letter-spacing:0;color:var(--accent);margin-left:6px}
   .link{border:0;background:none;color:#1d4ed8;font:13px inherit;padding:4px 0;cursor:pointer}
   .hist{font-size:12px;color:var(--muted);margin-top:12px}
