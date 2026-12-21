@@ -498,8 +498,16 @@ const Gifting = (() => {
     const all = items().filter((p) => (p.tab || "prospect") === tab);
     const days = {};
     all.forEach((p) => (days[p.date] = days[p.date] || []).push(p));
+    // always show the last 7 days (New York time), plus any older day that has people
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(today + "T12:00:00Z");
+      d.setUTCDate(d.getUTCDate() - i);
+      const k = d.toISOString().slice(0, 10);
+      days[k] = days[k] || [];
+    }
     const dates = Object.keys(days).sort().reverse();
-    if (!day || (day !== "all" && !days[day])) day = dates[0] || "all";
+    if (!day || (day !== "all" && !(day in days))) day = dates.find((d) => days[d].length) || today;
     const st = (p) => p.status || "new";
     const list = all
       .filter((p) => day === "all" || p.date === day)
@@ -589,7 +597,9 @@ const Gifting = (() => {
       '<div class="add" id="g-add"><input class="f" id="g-addurl" placeholder="Lightfield contact link"><input class="f" id="g-addocc" placeholder="What happened? (birthday, referral, new role…)">' +
       '<button class="btn" data-act="add">Add</button><span class="msg" id="g-addmsg"></span></div>' +
       (list.map(card).join("") ||
-        '<div class="empty">Nothing to review here.</div>');
+        '<div class="empty">' +
+          (day === "all" ? "Nothing to review." : "No one for " + fmtDay(day) + " yet. The agent fills each day with the newsletter, overnight.") +
+          "</div>");
     const ready = items().filter(
       (p) =>
         p.status === "draft" &&
