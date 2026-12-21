@@ -142,6 +142,7 @@ const Gifting = (() => {
   .gt.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink) inset}
   .gt img{width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--soft)}.gt .ni{aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:36px;background:var(--soft)}
   .gt .tx{padding:10px 12px;font-size:13px;flex:1;display:flex;flex-direction:column;gap:3px}.gt .tx b{font-size:14px;line-height:1.25}
+  .share{flex:none;border:1.5px solid var(--accent);color:#c2410c;background:#fff4ec;border-radius:999px;padding:7px 14px;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap}.share:hover{background:#ffe6d5}.share.ok{border-color:var(--good);color:var(--good);background:#eefaf1}
   .gt .cps{display:flex;margin:6px -12px -10px;border-top:1px solid var(--line)}.gt .cp{flex:1;border:0;background:var(--soft);color:var(--blue);font-size:12px;padding:7px;cursor:pointer}.gt .cp+.cp{border-left:1px solid var(--line)}.gt.hl{box-shadow:0 0 0 4px #ffb38a}.gt .cp:hover{background:#eef1fb}
   .gcard{display:flex;gap:10px;align-items:stretch}.gcard img{width:74px;border-radius:8px;border:1px solid var(--line);align-self:flex-start}.gcard textarea{flex:1}
   .gt .wy{color:var(--ink);background:#fff7f2;border-radius:8px;padding:5px 8px;margin-top:4px}
@@ -257,9 +258,25 @@ const Gifting = (() => {
       pick +
       "</div>" +
       statusPill(p) +
+      '<button class="share" data-share="1">🔗 Copy link</button>' +
       "</div>"
     );
   }
+  const shareUrl = (p) =>
+    board.shares && board.shares[p.id]
+      ? API +
+        "?p=gift&id=" +
+        encodeURIComponent(p.id) +
+        "&k=" +
+        board.shares[p.id]
+      : location.origin +
+        location.pathname +
+        "?p=gifting&tab=" +
+        (p.tab || "prospect") +
+        "&d=" +
+        p.date +
+        "&id=" +
+        encodeURIComponent(p.id);
 
   function moreBox(p, kind, ph) {
     return (
@@ -404,11 +421,7 @@ const Gifting = (() => {
               (o.source === "link" ? "Open ↗" : "Shop ↗") +
               "</a>"
             : "") +
-          '</div><div class="cps"><button class="cp" data-olink="' +
-          esc(gkey(o)) +
-          '">🔗 Copy link</button><button class="cp" data-copy="' +
-          esc(gkey(o)) +
-          '">Ask Claude</button></div></div></div>',
+          "</div></div></div>",
       )
       .join("");
     return (
@@ -826,6 +839,24 @@ const Gifting = (() => {
       return;
     }
     if (!p) return;
+    if (d("share")) {
+      const b = t.closest("[data-share]"),
+        u = shareUrl(p);
+      (navigator.clipboard
+        ? navigator.clipboard.writeText(u)
+        : Promise.reject()
+      )
+        .then(() => {
+          b.textContent = "✓ Link copied";
+          b.classList.add("ok");
+        })
+        .catch(() => prompt("Link:", u));
+      setTimeout(() => {
+        b.textContent = "🔗 Copy link";
+        b.classList.remove("ok");
+      }, 2500);
+      return;
+    }
     if (t.closest("[data-toggle]")) {
       open[id] = !open[id];
       draw();
