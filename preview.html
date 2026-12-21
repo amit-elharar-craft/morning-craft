@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Morning Craft</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; background: #fffaf2; color: #15123a; }
+  .gate { max-width: 420px; margin: 18vh auto 0; padding: 32px 24px; text-align: center; }
+  .gate h1 { font-size: 30px; margin: 0 0 8px; }
+  .gate p { color: #555; margin: 0 0 28px; line-height: 1.5; }
+  #signin { display: flex; justify-content: center; min-height: 48px; }
+  .msg { margin-top: 20px; color: #b00020; font-size: 14px; }
+  .small { margin-top: 28px; font-size: 13px; color: #777; }
+  .small a { color: #15123a; }
+</style>
+</head>
+<body>
+<div class="gate" id="gate">
+  <h1>The Morning Craft ☀️</h1>
+  <p>Sign in with your <b>@craftflow.com</b> Google account to read today's issue.</p>
+  <a id="signin" href="#" style="display:inline-block;background:#1a73e8;color:#fff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px;font-size:16px">Sign in with Google</a>
+  <div class="msg" id="msg"></div>
+  <div class="small" id="other" style="display:none"><a href="#" id="switch">Use a different account</a></div>
+</div>
+<script src="gifting.js?v=2"></script>
+<script>
+const CLIENT_ID = '1004656770157-7ucaig07q1ciu5q4otb18ksnemdk9f56.apps.googleusercontent.com';
+const API = 'https://script.google.com/macros/s/AKfycbzXQ0VxgoMqotQqQgto14b32RAcrjQOvDiKBoeelUwXzpN93xgRlII9RZmzmN68xz1e/exec';
+const KEY = 'mc_session';
+const qs = new URLSearchParams(location.search);
+
+function stored() {
+  try {
+    const v = localStorage.getItem(KEY);
+    if (!v) return null;
+    const exp = Number(atob(v.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')).split('|')[1]);
+    return exp - Date.now() > 3600000 ? v : null;
+  } catch (e) { return null; }
+}
+
+function msg(t) { document.getElementById('msg').textContent = t || ''; }
+
+async function load(cred) {
+  msg('Loading…');
+  const url = API + (cred.session ? '?s=' + encodeURIComponent(cred.session) : '?t=' + encodeURIComponent(cred.google)) + (qs.get('d') ? '&d=' + encodeURIComponent(qs.get('d')) : '') +
+    (qs.get('p') ? '&p=' + encodeURIComponent(qs.get('p')) : '');
+  let r;
+  try { r = await (await fetch(url)).json(); } catch (e) { msg('Could not load the issue. Try again in a minute.'); return; }
+  if (r.session) { try { localStorage.setItem(KEY, r.session); } catch (e) {} }
+  if (!r.ok && r.error === 'signin') {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    document.getElementById('signin').style.display = 'inline-block';
+    document.getElementById('signin').onclick = (e) => { e.preventDefault(); signIn(true); };
+    msg('Please sign in with your @craftflow.com account.');
+    document.getElementById('other').style.display = 'block';
+    return;
+  }
+  if (!r.ok) { msg('That page was not found.'); return; }
+  if (qs.get('p') === 'archive') { render(archive(r), r); return; }
+  if (qs.get('p') === 'gifting') { Gifting.start(r, cred.session || r.session, bar(r), API); return; }
+  render(r.html, r);
+}
+
+function bar(r) {
+  const base = location.pathname;
+  const fmt = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', {weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC'});
+  const days = (r.dates || []).slice(0, 7).map(d => d === r.date ? '<b style="padding:4px 6px">' + fmt(d) + '</b>'
+    : '<a style="padding:4px 6px;color:#15123a" href="' + base + '?d=' + d + '">' + fmt(d) + '</a>').join('');
+  const logs = r.logs ? ' · <a style="padding:4px 6px;color:#15123a" href="' + base + '?d=' + (r.date || '') + '&p=log">Log</a>' : '';
+  return '<div style="font:13px Arial,sans-serif;text-align:center;padding:10px 8px;background:#f1efe9;line-height:2">' + days +
+    ' <a style="padding:4px 6px;color:#15123a" href="' + base + '?p=archive">All issues</a>' +
+    ' · <a style="padding:4px 6px;color:#15123a;font-weight:600" href="' + base + '?p=gifting">🎁 Gifting</a>' + logs +
+    ' · <a style="padding:4px 6px;color:#777" href="' + base + '?signout=1">Sign out</a></div>';
+}
+
+function archive(r) {
+  const base = location.pathname;
+  return '<div style="font-family:Arial,sans-serif;max-width:600px;margin:30px auto;padding:0 16px"><h1>The Morning Craft</h1><ul style="line-height:2.2">' +
+    (r.dates || []).map(d => '<li><a href="' + base + '?d=' + d + '">' + d + '</a></li>').join('') + '</ul></div>';
+}
+
+function render(html, r) {
+  const base = location.pathname;
+  // in-site links: old site links → this page; section links stay on the page
+  html = html.replace(/https:\/\/script\.google\.com\/a\/macros\/craftflow\.com\/s\/[A-Za-z0-9_-]+\/exec/g, base);
+  if (qs.get('s') && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#' + qs.get('s'));
+  const goJs = '<scr' + 'ipt>(function(){function go(){var id=decodeURIComponent(location.hash.slice(1));var el=id&&(document.getElementById(id)||document.querySelector("[name=\'"+id+"\']"));if(el)el.scrollIntoView();}' +
+    'try{history.scrollRestoration="manual";}catch(e){}window.addEventListener("hashchange",go);[150,600,1500,3000].forEach(function(t){setTimeout(function(){if(window.scrollY<5)go();},t);});})();</scr' + 'ipt>';
+  const doc = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">' + bar(r) + html + bar(r) + goJs;
+  document.open(); document.write(doc); document.close();
+}
+
+function signIn(selectAccount) {
+  const nonce = Math.random().toString(36).slice(2);
+  try { sessionStorage.setItem('mc_nonce', nonce); sessionStorage.setItem('mc_back', location.search); } catch (e) {}
+  const u = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: CLIENT_ID, redirect_uri: location.origin + location.pathname.replace(/preview\.html$/, ''), response_type: 'id_token',
+    scope: 'openid email', nonce: nonce, hd: 'craftflow.com', prompt: selectAccount ? 'select_account' : 'select_account'
+  });
+  location.href = u;
+}
+
+window.onload = () => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('id_token')) {
+    let back = '';
+    try { back = sessionStorage.getItem('mc_back') || ''; } catch (e) {}
+    history.replaceState(null, '', location.pathname + back);
+    qs.forEach((v, k) => qs.delete(k));
+    new URLSearchParams(back).forEach((v, k) => qs.set(k, v));
+    document.getElementById('signin').style.display = 'none';
+    document.querySelector('.gate p').textContent = 'Signing you in…';
+    load({google: h.get('id_token')});
+    return;
+  }
+  if (qs.get('signout')) { try { localStorage.removeItem(KEY); } catch (e) {} }
+  const t = stored();
+  if (t) {
+    document.getElementById('signin').style.display = 'none';
+    document.querySelector('.gate p').textContent = 'Opening the issue…';
+    load({session: t}); return;
+  }
+  document.getElementById('signin').onclick = (e) => { e.preventDefault(); signIn(true); };
+  document.getElementById('switch').onclick = (e) => { e.preventDefault(); try { localStorage.removeItem(KEY); } catch (x) {} signIn(true); };
+};
+</script>
+</body>
+</html>
