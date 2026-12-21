@@ -100,7 +100,7 @@ const Gifting = (() => {
   .sig{font-size:13px;margin-top:4px}.occ{display:inline-block;background:#fff1e9;color:#a8431a;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:700;margin-right:6px}
   .tier{display:inline-block;background:var(--soft);border-radius:6px;padding:0 6px;font-size:12px;margin-left:4px}
   .pick{flex:none;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);max-width:230px}
-  .pick img,.pick .mini{width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex:none}
+  .pick img,.pick .mini{width:44px;height:44px;border-radius:8px;object-fit:cover;border:1px solid var(--line);flex:none}.pick img.cardthumb{width:66px;object-fit:contain;background:#13235C}
   .st{flex:none;font-size:12px;font-weight:600;border-radius:999px;padding:3px 10px;background:var(--soft)}
   .st.sent{background:#e3fbef;color:var(--good)}.st.submitted,.st.ordering{background:#e8eefc;color:var(--blue)}.st.failed,.st.needs_buy,.st.needs_info{background:#ffe9e6;color:var(--bad)}.st.draft{background:#fff6d6;color:var(--warn)}.st.asked{background:#f1e8ff;color:#6b21a8}
   .body{border-top:1px solid var(--line);padding:16px;background:#fffdf9}
@@ -190,7 +190,7 @@ const Gifting = (() => {
       const t = tpl((p.letter || {}).design);
       pick =
         (t && t.thumb
-          ? '<img src="' + url(t.thumb) + '" alt="">'
+          ? '<img class="cardthumb" src="' + url(t.thumb) + '" alt="">'
           : '<span class="mini" style="background:#13235C"></span>') +
         "<span>Letter · " +
         esc(t ? t.name : "card") +
@@ -317,7 +317,7 @@ const Gifting = (() => {
       '</div><div><div class="lbl" style="margin-top:0">Message <em>written for ' +
       esc(first(p)) +
       ", edit freely</em></div>" +
-      '<textarea class="f" data-f="lmsg" style="min-height:150px">' +
+      '<textarea class="f" data-f="lmsg" style="min-height:210px">' +
       esc(L.message || p.message || "") +
       "</textarea>" +
       '<div class="lbl">Mail to</div><textarea class="f" data-f="address" style="min-height:56px" placeholder="Street, city, state ZIP">' +
